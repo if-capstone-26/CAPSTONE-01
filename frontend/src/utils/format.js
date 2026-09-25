@@ -28,3 +28,22 @@ export function getAchievementTone(percent) {
   if (percent >= ACHIEVEMENT_THRESHOLDS.warning) return "warning";
   return "danger";
 }
+
+export function formatDateTime(iso) {
+  const date = new Date(iso);
+  const day = new Intl.DateTimeFormat("id-ID", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Jakarta",
+  }).format(date);
+  const time = new Intl.DateTimeFormat("id-ID", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    timeZone: "Asia/Jakarta",
+  })
+    .format(date)
+    .replace(".", ":");
+  return `${day}, ${time} WIB`;
+}

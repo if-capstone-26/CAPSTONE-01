@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { getUkoDetail } from "./services/ukoService";
+import TopBar from "./components/TopBar";
+import UkoHeader from "./components/UkoHeader";
 import ProductTable from "./components/ProductTable";
 
 export default function App() {
@@ -12,9 +14,12 @@ export default function App() {
   if (!data) return <p className="p-6">Memuat...</p>;
 
   return (
-    <main className="mx-auto max-w-6xl space-y-4 p-6">
-      <h1 className="text-2xl font-bold text-blue-900">{data.uko.name}</h1>
-      <ProductTable groups={data.productGroups} />
-    </main>
+    <div className="min-h-screen bg-slate-50">
+      <TopBar user={data.user} hasNotification />
+      <main className="mx-auto max-w-6xl space-y-4 p-6">
+        <UkoHeader uko={data.uko} status={data.status} />
+        <ProductTable groups={data.productGroups} />
+      </main>
+    </div>
   );
 }
