@@ -4,16 +4,20 @@ import TopBar from "./components/TopBar";
 import UkoHeader from "./components/UkoHeader";
 import PeriodSelector from "./components/PeriodSelector";
 import AlertBanner from "./components/AlertBanner";
+import KpiCards from "./components/KpiCards";
+import TrendChart from "./components/TrendChart";
 import ProductTable from "./components/ProductTable";
 
 export default function App() {
   const [data, setData] = useState(null);
   const [period, setPeriod] = useState(null);
+  const [selectedKpi, setSelectedKpi] = useState(null);
 
   useEffect(() => {
     getUkoDetail().then((result) => {
       setData(result);
       setPeriod(result.period.active);
+      setSelectedKpi(result.defaultTrend);
     });
   }, []);
 
@@ -30,6 +34,15 @@ export default function App() {
           onChange={setPeriod}
         />
         <AlertBanner alerts={data.alerts} />
+        <KpiCards
+          kpis={data.kpis}
+          selectedId={selectedKpi}
+          onSelect={setSelectedKpi}
+        />
+        <TrendChart
+          trend={data.trends[selectedKpi]}
+          rangeLabel={data.period.rangeLabel}
+        />
         <ProductTable groups={data.productGroups} />
       </main>
     </div>

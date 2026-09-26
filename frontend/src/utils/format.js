@@ -47,3 +47,35 @@ export function formatDateTime(iso) {
     .replace(".", ":");
   return `${day}, ${time} WIB`;
 }
+
+const flexibleNumber = new Intl.NumberFormat("id-ID", {
+  maximumFractionDigits: 1,
+});
+
+export function formatKpiValue(value, unit) {
+  if (unit === "percent") return `${flexibleNumber.format(value)}%`;
+  return formatRupiah(value);
+}
+
+export function formatChange(change, changeUnit) {
+  const amount = flexibleNumber.format(Math.abs(change));
+  return changeUnit === "pp" ? `${amount} poin` : `${amount}%`;
+}
+
+export function formatKpiNote(kpi) {
+  if (kpi.targetMax != null) {
+    return `target maks ${formatKpiValue(kpi.targetMax, kpi.unit)}`;
+  }
+  if (kpi.unit === "percent") {
+    return `${formatRupiah(kpi.actual, "M")} dari ${formatRupiah(kpi.target, "M")}`;
+  }
+  return `${getAchievement(kpi.actual, kpi.target)}% dari ${formatRupiah(kpi.target, "M")}`;
+}
+
+export function formatShortDate(iso) {
+  return new Intl.DateTimeFormat("id-ID", {
+    day: "numeric",
+    month: "short",
+    timeZone: "Asia/Jakarta",
+  }).format(new Date(iso));
+}
