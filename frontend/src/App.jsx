@@ -7,6 +7,7 @@ import AlertBanner from "./components/AlertBanner";
 import KpiCards from "./components/KpiCards";
 import TrendChart from "./components/TrendChart";
 import ProductTable from "./components/ProductTable";
+import AnalysisPanel from "./components/AnalysisPanel";
 
 export default function App() {
   const [data, setData] = useState(null);
@@ -26,7 +27,7 @@ export default function App() {
   return (
     <div className="min-h-screen bg-slate-50">
       <TopBar user={data.user} hasNotification />
-      <main className="mx-auto max-w-6xl space-y-4 p-6">
+      <main className="mx-auto max-w-[1440px] space-y-4 p-6">
         <UkoHeader uko={data.uko} status={data.status} />
         <PeriodSelector
           period={data.period}
@@ -44,6 +45,7 @@ export default function App() {
           rangeLabel={data.period.rangeLabel}
         />
         <ProductTable groups={data.productGroups} />
+        <AnalysisPanel analysis={data.analysis} />
       </main>
     </div>
   );
