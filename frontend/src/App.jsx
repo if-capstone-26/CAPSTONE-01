@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getUkoDetail } from "./services/ukoService";
+import { getUkoDetail, saveRecommendations } from "./services/ukoService";
 import TopBar from "./components/TopBar";
 import UkoHeader from "./components/UkoHeader";
 import PeriodSelector from "./components/PeriodSelector";
@@ -8,6 +8,7 @@ import KpiCards from "./components/KpiCards";
 import TrendChart from "./components/TrendChart";
 import ProductTable from "./components/ProductTable";
 import AnalysisPanel from "./components/AnalysisPanel";
+import RecommendationPanel from "./components/RecommendationPanel";
 
 export default function App() {
   const [data, setData] = useState(null);
@@ -46,6 +47,10 @@ export default function App() {
         />
         <ProductTable groups={data.productGroups} />
         <AnalysisPanel analysis={data.analysis} />
+        <RecommendationPanel
+          recommendations={data.recommendations}
+          onSave={(ids) => saveRecommendations(data.uko.code, ids)}
+        />
       </main>
     </div>
   );
