@@ -1,10 +1,9 @@
 # CAPSTONE-01
 
-KPI dashboard with a NestJS backend, a Vite frontend, and a PostgreSQL database, all run with Docker Compose.
 
 ## Requirements
 
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/) — open it and wait until the engine is running before using any command below.
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/)
 
 ## Run the app
 
