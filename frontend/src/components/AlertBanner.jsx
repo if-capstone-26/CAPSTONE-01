@@ -11,6 +11,12 @@ const severityClasses = {
     title: "text-amber-800",
     text: "text-amber-800",
   },
+  info: {
+    box: "border-blue-200 bg-blue-50",
+    icon: "bg-blue-600",
+    title: "text-blue-800",
+    text: "text-blue-800",
+  },
 };
 
 export default function AlertBanner({ alerts }) {
