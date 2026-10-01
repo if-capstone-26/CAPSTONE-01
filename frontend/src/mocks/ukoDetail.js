@@ -24,7 +24,7 @@ export const ukoDetail = {
   },
 
   status: {
-    level: "warning", 
+    level: "warning", // "info" | "warning" | "critical"
     label: "Perlu perhatian",
     activeAlerts: 1,
   },
@@ -32,7 +32,7 @@ export const ukoDetail = {
   alerts: [
     {
       id: "dpk-drop",
-      severity: "critical", 
+      severity: "critical",
       title: "Saldo simpanan menurun: terdeteksi 6 Sep",
       description:
         "Penarikan nasabah melebihi setoran selama 3 hari berturut-turut (6 – 8 Sep)",
@@ -172,10 +172,17 @@ export const ukoDetail = {
       "Penarikan tabungan terpusat pada 5 nasabah besar sejak 6 Sep, menekan DPK 12% menjadi 1,42 M.",
     attention:
       "Biaya operasional naik 18% sementara pendapatan datar, mendorong CIR ke 72%, melewati batas maksimum 65%.",
-    actions: [
-      "Hubungi 5 nasabah dengan penarikan terbesar minggu ini",
-      "Tinjau jadwal lembur pada jam dengan transaksi rendah",
-      "Tawarkan deposito ke nasabah prioritas untuk menahan dana",
+  },
+
+  recommendations: {
+    generatedAt: "2026-09-08",
+    items: [
+      { id: "rec-1", text: "Hubungi 5 nasabah dengan penarikan terbesar minggu ini" },
+      { id: "rec-2", text: "Tawarkan deposito ke nasabah prioritas untuk menahan dana" },
+      { id: "rec-3", text: "Tinjau jadwal lembur pada jam dengan transaksi rendah" },
+      { id: "rec-4", text: "Adakan program hadiah tabungan untuk nasabah baru bulan ini" },
+      { id: "rec-5", text: "Evaluasi biaya operasional non-esensial seperti ATK dan listrik" },
     ],
+    selectedIds: [],
   },
 };

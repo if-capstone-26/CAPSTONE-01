@@ -2,7 +2,7 @@ import { TriangleAlert } from "lucide-react";
 import { formatDateTime } from "../utils/format";
 
 const statusClasses = {
-  normal: "bg-green-100 text-green-800",
+  info: "bg-green-100 text-green-800",
   warning: "bg-amber-100 text-amber-800",
   critical: "bg-red-100 text-red-800",
 };
@@ -24,7 +24,7 @@ export default function UkoHeader({ uko, status }) {
         <span
           className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-medium ${statusClasses[status.level]}`}
         >
-          {status.level !== "normal" && <TriangleAlert size={16} />}
+          {status.level !== "info" && <TriangleAlert size={16} />}
           {status.label}
         </span>
         <p className="mt-1 text-xs text-slate-600">
