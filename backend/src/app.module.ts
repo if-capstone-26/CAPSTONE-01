@@ -1,8 +1,10 @@
-import { Module } from '@nestjs/common';
+import { Module, ValidationPipe } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { APP_PIPE } from '@nestjs/core';
 import { AuthModule } from './auth/auth.module.js';
 import { HealthModule } from './health/health.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { RecommendationsModule } from './recommendations/recommendations.module.js';
 import { UkoModule } from './uko/uko.module.js';
 
 @Module({
@@ -12,6 +14,17 @@ import { UkoModule } from './uko/uko.module.js';
     AuthModule,
     HealthModule,
     UkoModule,
+    RecommendationsModule,
+  ],
+  providers: [
+    {
+      provide: APP_PIPE,
+      useValue: new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      }),
+    },
   ],
 })
 export class AppModule {}

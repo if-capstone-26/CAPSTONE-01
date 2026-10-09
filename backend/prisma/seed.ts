@@ -24,132 +24,218 @@ const UKOS = [
   { code: 'UKO003', name: 'BRI Unit Malang Kota', area: 'MLG' },
 ];
 
-const USER_UKO: Record<string, string> = {
-  'ops.kediri.kota@example.com': 'UKO001',
-  'ops.kediri.pare@example.com': 'UKO002',
-  'ops.malang.kota@example.com': 'UKO003',
-};
-
 const USERS = [
   {
     email: 'regional.jatim@example.com',
     fullName: 'Rina Wijaya',
     role: UserRole.regional,
     area: null,
+    uko: null,
   },
   {
     email: 'area.kediri@example.com',
     fullName: 'Agus Pratama',
     role: UserRole.area,
     area: 'KDR',
+    uko: null,
   },
   {
     email: 'area.malang@example.com',
     fullName: 'Dewi Lestari',
     role: UserRole.area,
     area: 'MLG',
+    uko: null,
   },
   {
     email: 'ops.kediri.kota@example.com',
     fullName: 'Budi Santoso',
     role: UserRole.operational,
     area: 'KDR',
+    uko: 'UKO001',
   },
   {
     email: 'ops.kediri.pare@example.com',
     fullName: 'Sari Handayani',
     role: UserRole.operational,
     area: 'KDR',
+    uko: 'UKO002',
   },
   {
     email: 'ops.malang.kota@example.com',
     fullName: 'Hendra Gunawan',
     role: UserRole.operational,
     area: 'MLG',
+    uko: 'UKO003',
   },
 ];
 
 const METRICS = [
   {
     code: 'DPK',
-    name: 'Dana Pihak Ketiga',
+    name: 'DPK',
     unit: 'rupiah',
     direction: MetricDirection.higher_is_better,
-    defaultTarget: 25_000_000_000,
-  },
-  {
-    code: 'CASA',
-    name: 'Rasio CASA',
-    unit: 'percent',
-    direction: MetricDirection.higher_is_better,
-    defaultTarget: 65,
+    defaultTarget: 1_800_000_000,
   },
   {
     code: 'KREDIT',
-    name: 'Outstanding Kredit',
+    name: 'Capaian target kredit',
     unit: 'rupiah',
     direction: MetricDirection.higher_is_better,
-    defaultTarget: 40_000_000_000,
+    defaultTarget: 1_200_000_000,
   },
   {
-    code: 'NPL',
-    name: 'Non Performing Loan',
+    code: 'CIR',
+    name: 'CIR',
     unit: 'percent',
     direction: MetricDirection.lower_is_better,
-    defaultTarget: 2.5,
+    defaultTarget: 65,
+  },
+  {
+    code: 'CKPN',
+    name: 'CKPN',
+    unit: 'rupiah',
+    direction: MetricDirection.lower_is_better,
+    defaultTarget: 50_000_000,
   },
 ];
 
 const CLUSTERS = [
   {
     code: 'FUNDING_DECLINE',
-    name: 'Penurunan Simpanan',
-    description: 'Saldo simpanan turun di bawah tren atau target.',
+    name: 'Penurunan simpanan',
+    description: 'DPK berada di bawah target.',
+    metrics: ['DPK'],
     recommendations: [
       {
-        title: 'Hubungi nasabah dengan penarikan besar',
-        body: 'Kontak 20 nasabah dengan penarikan terbesar minggu ini untuk memahami alasan dan menawarkan produk retensi.',
+        title: 'Hubungi 5 nasabah dengan penarikan terbesar minggu ini',
+        body: 'Pahami alasan penarikan dan tawarkan produk retensi sebelum dana berpindah.',
         baseScore: 5,
       },
       {
-        title: 'Program promo tabungan',
-        body: 'Jalankan promo hadiah setoran untuk nasabah eksisting selama 2 minggu.',
+        title: 'Tawarkan deposito ke nasabah prioritas untuk menahan dana',
+        body: 'Gunakan rate spesial untuk nasabah prioritas dengan saldo menurun.',
+        baseScore: 4,
+      },
+      {
+        title: 'Adakan program hadiah tabungan untuk nasabah baru bulan ini',
+        body: 'Program hadiah langsung untuk pembukaan rekening dengan setoran minimum.',
         baseScore: 3,
       },
-    ],
-  },
-  {
-    code: 'CREDIT_QUALITY',
-    name: 'Kualitas Kredit',
-    description: 'NPL meningkat atau mendekati batas toleransi.',
-    recommendations: [
       {
-        title: 'Kunjungi debitur DPD 30+',
-        body: 'Prioritaskan kunjungan ke debitur dengan tunggakan di atas 30 hari dan susun rencana restrukturisasi.',
-        baseScore: 5,
-      },
-      {
-        title: 'Review pipeline kredit baru',
-        body: 'Perketat verifikasi usaha pada pengajuan kredit minggu ini.',
+        title: 'Kunjungi pasar dan sentra usaha untuk akuisisi rekening baru',
+        body: 'Jadwalkan kunjungan mantri ke pasar dan sentra UMKM di wilayah kerja.',
         baseScore: 2,
       },
     ],
   },
   {
-    code: 'GROWTH_OPPORTUNITY',
-    name: 'Peluang Pertumbuhan',
-    description: 'KPI di atas target dengan ruang ekspansi.',
+    code: 'CREDIT_GROWTH',
+    name: 'Pertumbuhan kredit',
+    description: 'Realisasi kredit berada di bawah target.',
+    metrics: ['KREDIT'],
     recommendations: [
       {
-        title: 'Cross-sell ke nasabah payroll',
-        body: 'Tawarkan produk kredit konsumer ke nasabah payroll dengan saldo stabil.',
+        title: 'Percepat proses pengajuan KUR Mikro yang tertunda',
+        body: 'Tinjau berkas yang tertahan lebih dari 3 hari dan lengkapi dokumen yang kurang.',
         baseScore: 4,
+      },
+      {
+        title: 'Tawarkan kredit konsumer ke nasabah payroll',
+        body: 'Prioritaskan nasabah payroll dengan saldo stabil dan tanpa tunggakan.',
+        baseScore: 3,
+      },
+      {
+        title: 'Jadwalkan kunjungan ke calon debitur dari daftar referral',
+        body: 'Gunakan referral nasabah eksisting untuk menjangkau calon debitur baru.',
+        baseScore: 2,
+      },
+    ],
+  },
+  {
+    code: 'COST_EFFICIENCY',
+    name: 'Efisiensi biaya',
+    description: 'CIR melewati batas maksimum.',
+    metrics: ['CIR'],
+    recommendations: [
+      {
+        title: 'Tinjau jadwal lembur pada jam dengan transaksi rendah',
+        body: 'Sesuaikan jadwal lembur dengan pola transaksi harian unit.',
+        baseScore: 5,
+      },
+      {
+        title:
+          'Evaluasi biaya operasional non-esensial seperti ATK dan listrik',
+        body: 'Identifikasi pos biaya yang dapat ditekan tanpa mengganggu layanan.',
+        baseScore: 4,
+      },
+      {
+        title: 'Alihkan transaksi rutin nasabah ke BRImo dan agen BRILink',
+        body: 'Kurangi beban teller dengan mengarahkan transaksi sederhana ke kanal digital.',
+        baseScore: 2,
+      },
+    ],
+  },
+  {
+    code: 'CREDIT_QUALITY',
+    name: 'Kualitas kredit',
+    description: 'CKPN melewati batas maksimum.',
+    metrics: ['CKPN'],
+    recommendations: [
+      {
+        title: 'Kunjungi debitur dengan tunggakan di atas 30 hari',
+        body: 'Prioritaskan debitur dengan tunggakan terbesar dan catat komitmen pembayaran.',
+        baseScore: 5,
+      },
+      {
+        title: 'Susun rencana restrukturisasi untuk debitur berpotensi macet',
+        body: 'Ajukan restrukturisasi sebelum debitur masuk kolektibilitas 3.',
+        baseScore: 3,
+      },
+    ],
+  },
+  {
+    code: 'GROWTH_OPPORTUNITY',
+    name: 'Peluang pertumbuhan',
+    description: 'Langkah umum untuk menjaga dan menumbuhkan kinerja unit.',
+    metrics: [],
+    recommendations: [
+      {
+        title: 'Perluas jaringan agen BRILink di wilayah kerja',
+        body: 'Rekrut agen baru di desa yang belum terjangkau layanan.',
+        baseScore: 3,
+      },
+      {
+        title: 'Lakukan sosialisasi produk di komunitas UMKM setempat',
+        body: 'Gandeng paguyuban UMKM untuk sosialisasi produk simpanan dan kredit.',
+        baseScore: 2,
       },
     ],
   },
 ];
 
-const PERIOD = { start: new Date('2026-09-01'), end: new Date('2026-09-30') };
+const PERIOD = { start: new Date('2026-09-01'), end: new Date('2026-09-08') };
+
+const METRIC_VALUES: Record<string, Record<string, [number, number]>> = {
+  UKO001: {
+    DPK: [1_420_000_000, 1_800_000_000],
+    KREDIT: [1_030_000_000, 1_200_000_000],
+    CIR: [72, 65],
+    CKPN: [48_000_000, 50_000_000],
+  },
+  UKO002: {
+    DPK: [2_100_000_000, 2_000_000_000],
+    KREDIT: [900_000_000, 1_100_000_000],
+    CIR: [60, 65],
+    CKPN: [61_000_000, 55_000_000],
+  },
+  UKO003: {
+    DPK: [1_700_000_000, 1_900_000_000],
+    KREDIT: [1_500_000_000, 1_400_000_000],
+    CIR: [64, 65],
+    CKPN: [40_000_000, 45_000_000],
+  },
+};
 
 /** Upserts the region, its areas and UKOs, and users for every role. */
 async function seedHierarchy() {
@@ -181,8 +267,7 @@ async function seedHierarchy() {
   }
 
   const users = [];
-  for (const { area, ...user } of USERS) {
-    const uko = USER_UKO[user.email];
+  for (const { area, uko, ...user } of USERS) {
     const data = {
       ...user,
       regionId: region.id,
@@ -194,6 +279,7 @@ async function seedHierarchy() {
         where: { email: user.email },
         update: data,
         create: data,
+        include: { uko: true },
       }),
     );
   }
@@ -213,13 +299,21 @@ async function seedMetrics() {
   );
 }
 
-/** Upserts cluster templates and inserts their catalog recommendations if missing. */
-async function seedClusters() {
-  for (const { recommendations, ...template } of CLUSTERS) {
+/** Upserts cluster templates, links them to metrics, and inserts missing catalog recommendations. */
+async function seedClusters(metrics: Awaited<ReturnType<typeof seedMetrics>>) {
+  const metricIds = new Map(metrics.map((m) => [m.code, m.id]));
+  for (const { recommendations, metrics: codes, ...template } of CLUSTERS) {
     const row = await prisma.clusterTemplate.upsert({
       where: { code: template.code },
       update: template,
       create: template,
+    });
+    await prisma.clusterTemplateMetric.createMany({
+      data: codes.map((code) => ({
+        clusterTemplateId: row.id,
+        metricId: metricIds.get(code)!,
+      })),
+      skipDuplicates: true,
     });
     for (const rec of recommendations) {
       const existing = await prisma.recommendation.findFirst({
@@ -246,14 +340,11 @@ async function seedMetricValues(
   users: Awaited<ReturnType<typeof seedHierarchy>>,
   metrics: Awaited<ReturnType<typeof seedMetrics>>,
 ) {
-  const operational = users.filter((u) => u.role === UserRole.operational);
-  for (const [i, user] of operational.entries()) {
+  for (const user of users) {
+    const values = user.uko && METRIC_VALUES[user.uko.code];
+    if (!values) continue;
     for (const metric of metrics) {
-      const target = Number(metric.defaultTarget);
-      const ratio =
-        metric.direction === MetricDirection.higher_is_better
-          ? 0.9 + i * 0.08
-          : 1.2 - i * 0.2;
+      const [value, target] = values[metric.code];
       const data = {
         metricId: metric.id,
         userId: user.id,
@@ -261,8 +352,8 @@ async function seedMetricValues(
         regionId: user.regionId,
         periodStart: PERIOD.start,
         periodEnd: PERIOD.end,
-        value: (target * ratio).toFixed(4),
-        targetValue: target.toFixed(4),
+        value,
+        targetValue: target,
       };
       await prisma.metricValue.upsert({
         where: {
@@ -283,7 +374,7 @@ async function seedMetricValues(
 async function main() {
   const users = await seedHierarchy();
   const metrics = await seedMetrics();
-  await seedClusters();
+  await seedClusters(metrics);
   await seedMetricValues(users, metrics);
   for (const user of users) {
     console.log(`  user ${user.id}: ${user.fullName} (${user.role})`);
