@@ -1,0 +1,80 @@
+# CAPSTONE-01
+
+
+## Requirements
+
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/)
+
+## Run the app
+
+From the repo root:
+
+```bash
+docker compose up --build -d
+```
+
+| Service  | URL                              |
+| -------- | -------------------------------- |
+| Frontend | http://localhost:8080            |
+| Backend  | http://localhost:3000/api/health |
+| Database | `localhost:5432` (user `caps01`, password `caps01_dev`, db `caps01`) |
+
+`--build` always rebuilds from the code currently in the repo, and database migrations are applied automatically before the backend starts. Run the same command again after pulling or switching branches.
+
+### Auto-rebuild while coding (optional)
+
+```bash
+docker compose up --build --watch
+```
+
+Rebuilds the backend or frontend whenever a file in that folder changes. Stop with `Ctrl+C`.
+
+### Run only the database in Docker (local development)
+
+Run Postgres in Docker and the backend/frontend directly on your machine (requires Node.js 24):
+
+```bash
+docker compose up -d db
+```
+
+In `backend/.env` set (use `127.0.0.1`, not `localhost` — the port is published on IPv4 only):
+
+```
+DATABASE_URL=postgresql://caps01:caps01_dev@127.0.0.1:5432/caps01
+```
+
+Then:
+
+```bash
+cd backend
+npm install
+npm run db:deploy   # apply migrations
+npm run db:seed     # sample data; prints the seeded user ids
+npm run start:dev   # http://localhost:3000/api
+```
+
+In another terminal, create `frontend/.env` with `VITE_USER_ID=<a seeded user id>` (e.g. `4` for a UKO user), then:
+
+```bash
+cd frontend
+npm install
+npm run dev         # http://localhost:5173
+```
+
+If the full stack is already running, stop the app containers first so ports 3000/8080 are free: `docker compose stop backend frontend`.
+
+## Common commands
+
+| Task                       | Command                                              |
+| -------------------------- | ---------------------------------------------------- |
+| See running services       | `docker compose ps`                                  |
+| View logs                  | `docker compose logs -f backend`                     |
+| Seed the database          | `docker compose run --rm migrate npx prisma db seed` |
+| Stop everything            | `docker compose down`                                |
+| Stop and wipe the database | `docker compose down -v`                             |
+
+## Troubleshooting
+
+- **`failed to connect to the docker API`** — Docker Desktop isn't running. Start it and retry.
+- **`port is already allocated`** — another app is using the port. Stop it, or override the port, e.g. `FRONTEND_PORT=8081 docker compose up --build -d` (also `BACKEND_PORT`, `DB_PORT`).
+- **Backend keeps restarting** — check `docker compose logs migrate backend`; usually a failed migration.

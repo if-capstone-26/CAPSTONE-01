@@ -1,19 +1,27 @@
-import { Controller, Get, Param, Query } from '@nestjs/common';
+import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
+import { AuthGuard } from '../auth/auth.guard.js';
+import type { AuthUser } from '../auth/auth.types.js';
+import { CurrentUser } from '../auth/current-user.decorator.js';
 import { UkoService } from './uko.service.js';
 
 @Controller('uko')
+@UseGuards(AuthGuard)
 export class UkoController {
   constructor(private readonly ukoService: UkoService) {}
 
-  /** Lists all UKO units as summaries. */
+  /** Lists the UKO units within the caller's jurisdiction as summaries. */
   @Get()
-  findAll() {
-    return this.ukoService.findAll();
+  findAll(@CurrentUser() user: AuthUser) {
+    return this.ukoService.findAll(user);
   }
 
   /** Returns the full dashboard detail for one UKO unit and period (defaults to the UKO's default period). */
   @Get(':code')
-  findOne(@Param('code') code: string, @Query('period') period?: string) {
-    return this.ukoService.findByCode(code, period);
+  findOne(
+    @CurrentUser() user: AuthUser,
+    @Param('code') code: string,
+    @Query('period') period?: string,
+  ) {
+    return this.ukoService.findByCode(user, code, period);
   }
 }

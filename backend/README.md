@@ -1,6 +1,6 @@
 # Backend
 
-NestJS (TypeScript) API for the UKO dashboard. Endpoints currently serve **dummy data** from memory. The PostgreSQL schema is managed with Prisma (see [Database](#database)); repositories will move to it as APIs are built.
+NestJS (TypeScript) API for the UKO dashboard. Users, access control, recommendations and selection history are served from PostgreSQL via Prisma (see [Database](#database)). The KPI dashboard (`/api/uko`) still serves **dummy data** because KPIs, trends, alerts and product groups are not in the schema yet.
 
 ## Setup
 
@@ -21,14 +21,54 @@ The API runs on `http://localhost:3000/api` by default.
 | `PORT`         | `3000`                  | HTTP port                                   |
 | `CORS_ORIGIN`  | `http://localhost:5173` | Allowed origin (Vite dev)                   |
 | `DATABASE_URL` | —                       | PostgreSQL 15+ connection string (required) |
+| `INGEST_API_KEY` | —                     | Key the ML service sends as `X-Api-Key`; ingestion is disabled when unset |
 
 ## Endpoints
 
-| Method | Path              | Description                          |
-| ------ | ----------------- | ------------------------------------ |
-| GET    | `/api/health`     | Health check                         |
-| GET    | `/api/uko`        | List UKO summaries                   |
-| GET    | `/api/uko/:code`  | Full dashboard detail for one UKO    |
+| Method | Path                     | Auth   | Description                                           |
+| ------ | ------------------------ | ------ | ----------------------------------------------------- |
+| GET    | `/api/health`            | —      | Health check                                          |
+| GET    | `/api/me`                | user   | Caller profile, role label, UKO / area / region       |
+| GET    | `/api/uko`               | user   | UKO summaries within the caller's jurisdiction        |
+| GET    | `/api/uko/:code?period=` | user   | Dashboard detail (`403` outside jurisdiction, `404` unknown) |
+| GET    | `/api/recommendations/current` | UKO | Latest run (`404` if none yet) |
+| POST   | `/api/recommendations/runs` | UKO | Generate a run from the latest KPI period |
+| GET    | `/api/recommendations/runs/:runId` | UKO | One of the caller's runs |
+| POST   | `/api/recommendations/runs/:runId/selections` | UKO | Save picks once per run: `{ itemIds: string[], note? }` (max 3; `409` if already saved) |
+| GET    | `/api/selections` | user | Selection history in the caller's jurisdiction. Filters: `ukoCode`, `areaCode`, `userId`, `from`, `to` (`YYYY-MM-DD`, WIB), `page`, `pageSize` (≤ 100) |
+| GET    | `/api/selections/stats` | user | Total selections + top 10 recommendations, same filters |
+| POST   | `/api/ingest/runs` | `X-Api-Key` | Store a run produced by the ML service (see `dto/ingest-run.dto.ts`) |
+
+"UKO" = `operational` role: only UKO users can generate and choose recommendations; area and regional heads review the history. IDs are returned as strings.
+
+## Access control
+
+There is no real login yet. Requests identify the caller with an **`X-User-Id`** header (a `users.id`); `AuthGuard` loads the active user with their UKO, area and region. Missing, malformed or unknown → `401`. Replace the guard with real auth (e.g. JWT) before production. `npm run db:seed` prints the seeded user ids.
+
+Roles form a hierarchy, each seeing everything within its jurisdiction:
+
+| Role          | Label             | Jurisdiction            |
+| ------------- | ----------------- | ----------------------- |
+| `operational` | Pimpinan UKO      | own UKO                 |
+| `area`        | Pimpinan Area     | every UKO in its area   |
+| `regional`    | Pimpinan Regional | every UKO in its region |
+
+Building blocks in `src/auth/`:
+
+- `@UseGuards(AuthGuard)` on a controller or route requires a user; `@CurrentUser()` injects it.
+- `@Roles([UserRole.operational])` restricts a route to specific roles (`403` otherwise).
+- `ukoJurisdiction(user)` (`jurisdiction.ts`) returns a Prisma `where` limiting UKOs to the caller's jurisdiction.
+
+KPI data behind `/api/uko` is still dummy (only `UKO001` has data); jurisdiction is checked against the `ukos` table.
+
+## Recommendation flow
+
+1. **Summarize:** the rule engine (`recommendations/rules.ts`) compares the user's latest `metric_values` with targets (direction-aware) and writes `summary_runs.summary_text` + a metrics snapshot.
+2. **Cluster:** cluster templates linked (via `cluster_template_metrics`) to underperforming KPIs are picked, worst gap first; templates with no linked metrics fill the remaining slots. Max 3 clusters.
+3. **Rank:** each cluster's catalog recommendations are ranked by `display_score = base_score + 1.0·user + 0.5·area + 0.25·region + 0.1·global` (weights in `recommendations.constants.ts`), top 3 kept.
+4. **Select:** saving picks fires `trg_selection_score`, which bumps all four score scopes, so chosen recommendations rank higher in later runs.
+
+The ML service can replace steps 1–2 by `POST /api/ingest/runs`; ranking (step 3) still applies. Clusters may reference catalog templates (`templateCode`) and existing (`recommendationId`) or new (`title`/`body`) recommendations.
 
 ## Structure
 
@@ -42,6 +82,9 @@ src/
 ├── app.module.ts
 ├── generated/prisma/           # generated Prisma client (gitignored)
 ├── prisma/                     # global PrismaModule / PrismaService
+├── auth/                       # X-User-Id guard, @Roles, @CurrentUser, jurisdiction, GET /me
+├── common/                     # serialization helpers, ParseBigIntPipe
+├── recommendations/            # runs, selections, history, ingest, rules + scoring
 ├── health/                     # health check
 └── uko/
     ├── uko.controller.ts       # HTTP routes
@@ -57,12 +100,13 @@ src/
 
 PostgreSQL **15+** is required (`NULLS NOT DISTINCT`). `PrismaModule` is global, so `PrismaService` can be injected anywhere. IDs are `bigint` and numeric columns are `Decimal`, so convert them before JSON serialization.
 
-Prisma can't express some constructs, so they are hand-written at the end of `prisma/migrations/20261001000000_init/migration.sql`. Prisma won't generate them or detect drift on them, so carry them over by hand when changing related tables (use `npm run db:migrate -- --create-only` to edit a migration before applying):
+Prisma can't express some constructs, so they are hand-written at the end of each `prisma/migrations/*/migration.sql`. Prisma won't generate them or detect drift on them, so carry them over by hand when changing related tables (use `npm run db:migrate -- --create-only` to edit a migration before applying):
 
 - CHECK constraints: `ck_users_role_scope`, `ck_metric_values_period`, `ck_summary_runs_period`, `ck_recommendations_origin`, `ck_run_clusters_template`, `ck_scores_scope`
 - `uq_scores_scope` is `NULLS NOT DISTINCT`
 - Partial indexes: `ix_recommendations_cluster` (`WHERE is_active`), `ix_scores_user_rank` (`WHERE scope = 'user'`)
-- `bump_recommendation_score()` + `trg_selection_score`: inserting a selection upserts the user-scope score
+- `bump_recommendation_score()` + `trg_selection_score` (replaced in `20261010000000_recommendation_scoring`): rejects selections by non-operational users and upserts the user, area, region and global scores
+- `ck_users_uko_scope` (in `20261009000000_ukos`): operational users must have a `uko_id`, others must not. Added `NOT VALID`, so pre-existing rows aren't checked; run `ALTER TABLE users VALIDATE CONSTRAINT ck_users_uko_scope;` once they are backfilled
 
 ### Switching repositories to the database
 

@@ -69,6 +69,7 @@ model Area {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   region       Region                    @relation(fields: [regionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  ukos         Uko[]
   users        User[]
   metricValues MetricValue[]
   summaryRuns  SummaryRun[]
@@ -80,6 +81,23 @@ model Area {
   @@map("areas")
 }
 
+model Uko {
+  id        BigInt   @id @default(autoincrement())
+  areaId    BigInt   @map("area_id")
+  regionId  BigInt   @map("region_id")
+  code      String   @unique @db.VarChar(32)
+  name      String   @db.VarChar(128)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  area  Area   @relation(fields: [areaId, regionId], references: [id, regionId], onDelete: NoAction, onUpdate: NoAction, map: "fk_ukos_area")
+  users User[]
+
+  @@unique([id, areaId, regionId], map: "uq_ukos_id_scope")
+  @@index([areaId], map: "ix_ukos_area")
+  @@index([regionId], map: "ix_ukos_region")
+  @@map("ukos")
+}
+
 model User {
   id        BigInt   @id @default(autoincrement())
   email     String   @unique @db.VarChar(255)
@@ -87,12 +105,14 @@ model User {
   role      UserRole
   regionId  BigInt   @map("region_id")
   areaId    BigInt?  @map("area_id")
+  ukoId     BigInt?  @map("uko_id")
   isActive  Boolean  @default(true) @map("is_active")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   region       Region                    @relation(fields: [regionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   area         Area?                     @relation(fields: [areaId, regionId], references: [id, regionId], onDelete: NoAction, onUpdate: NoAction, map: "fk_users_area")
+  uko          Uko?                      @relation(fields: [ukoId, areaId, regionId], references: [id, areaId, regionId], onDelete: NoAction, onUpdate: NoAction, map: "fk_users_uko")
   metricValues MetricValue[]
   summaryRuns  SummaryRun[]
   selections   RecommendationSelection[]
@@ -100,6 +120,7 @@ model User {
 
   @@index([areaId], map: "ix_users_area")
   @@index([regionId], map: "ix_users_region")
+  @@index([ukoId], map: "ix_users_uko")
   @@map("users")
 }
 
@@ -113,7 +134,8 @@ model Metric {
   isActive      Boolean         @default(true) @map("is_active")
   createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  values MetricValue[]
+  values           MetricValue[]
+  clusterTemplates ClusterTemplateMetric[]
 
   @@map("metrics")
 }
@@ -177,8 +199,21 @@ model ClusterTemplate {
 
   recommendations Recommendation[]
   runClusters     RunCluster[]
+  metrics         ClusterTemplateMetric[]
 
   @@map("cluster_templates")
+}
+
+model ClusterTemplateMetric {
+  clusterTemplateId BigInt @map("cluster_template_id")
+  metricId          BigInt @map("metric_id")
+
+  clusterTemplate ClusterTemplate @relation(fields: [clusterTemplateId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  metric          Metric          @relation(fields: [metricId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([clusterTemplateId, metricId])
+  @@index([metricId], map: "ix_ctm_metric")
+  @@map("cluster_template_metrics")
 }
 
 model Recommendation {
