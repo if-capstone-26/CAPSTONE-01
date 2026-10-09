@@ -92,8 +92,9 @@ export default function App() {
         <AnalysisPanel analysis={data.analysis} />
         {recommendations && (
           <RecommendationPanel
+            key={recommendations.runId}
             recommendations={recommendations}
-            onSave={(ids) => saveRecommendations(data.uko.code, ids)}
+            onSave={(ids) => saveRecommendations(recommendations.runId, ids)}
           />
         )}
       </main>
