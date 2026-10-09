@@ -4,6 +4,9 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
+ARG VITE_API_URL=http://localhost:3000/api
+ARG VITE_USER_ID=4
+ENV VITE_API_URL=$VITE_API_URL VITE_USER_ID=$VITE_USER_ID
 RUN npm run build
 
 # --- Stage 2: serve ---
