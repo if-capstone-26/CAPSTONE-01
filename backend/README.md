@@ -24,11 +24,32 @@ The API runs on `http://localhost:3000/api` by default.
 
 ## Endpoints
 
-| Method | Path              | Description                          |
-| ------ | ----------------- | ------------------------------------ |
-| GET    | `/api/health`     | Health check                         |
-| GET    | `/api/uko`        | List UKO summaries                   |
-| GET    | `/api/uko/:code`  | Full dashboard detail for one UKO    |
+| Method | Path                     | Auth   | Description                                           |
+| ------ | ------------------------ | ------ | ----------------------------------------------------- |
+| GET    | `/api/health`            | —      | Health check                                          |
+| GET    | `/api/me`                | user   | Caller profile, role label, UKO / area / region       |
+| GET    | `/api/uko`               | user   | UKO summaries within the caller's jurisdiction        |
+| GET    | `/api/uko/:code?period=` | user   | Dashboard detail (`403` outside jurisdiction, `404` unknown) |
+
+## Access control
+
+There is no real login yet. Requests identify the caller with an **`X-User-Id`** header (a `users.id`); `AuthGuard` loads the active user with their UKO, area and region. Missing, malformed or unknown → `401`. Replace the guard with real auth (e.g. JWT) before production. `npm run db:seed` prints the seeded user ids.
+
+Roles form a hierarchy, each seeing everything within its jurisdiction:
+
+| Role          | Label             | Jurisdiction            |
+| ------------- | ----------------- | ----------------------- |
+| `operational` | Pimpinan UKO      | own UKO                 |
+| `area`        | Pimpinan Area     | every UKO in its area   |
+| `regional`    | Pimpinan Regional | every UKO in its region |
+
+Building blocks in `src/auth/`:
+
+- `@UseGuards(AuthGuard)` on a controller or route requires a user; `@CurrentUser()` injects it.
+- `@Roles([UserRole.operational])` restricts a route to specific roles (`403` otherwise).
+- `ukoJurisdiction(user)` (`jurisdiction.ts`) returns a Prisma `where` limiting UKOs to the caller's jurisdiction.
+
+KPI data behind `/api/uko` is still dummy (only `UKO001` has data); jurisdiction is checked against the `ukos` table.
 
 ## Structure
 
@@ -42,6 +63,8 @@ src/
 ├── app.module.ts
 ├── generated/prisma/           # generated Prisma client (gitignored)
 ├── prisma/                     # global PrismaModule / PrismaService
+├── auth/                       # X-User-Id guard, @Roles, @CurrentUser, jurisdiction, GET /me
+├── common/                     # serialization helpers
 ├── health/                     # health check
 └── uko/
     ├── uko.controller.ts       # HTTP routes
@@ -57,12 +80,13 @@ src/
 
 PostgreSQL **15+** is required (`NULLS NOT DISTINCT`). `PrismaModule` is global, so `PrismaService` can be injected anywhere. IDs are `bigint` and numeric columns are `Decimal`, so convert them before JSON serialization.
 
-Prisma can't express some constructs, so they are hand-written at the end of `prisma/migrations/20261001000000_init/migration.sql`. Prisma won't generate them or detect drift on them, so carry them over by hand when changing related tables (use `npm run db:migrate -- --create-only` to edit a migration before applying):
+Prisma can't express some constructs, so they are hand-written at the end of each `prisma/migrations/*/migration.sql`. Prisma won't generate them or detect drift on them, so carry them over by hand when changing related tables (use `npm run db:migrate -- --create-only` to edit a migration before applying):
 
 - CHECK constraints: `ck_users_role_scope`, `ck_metric_values_period`, `ck_summary_runs_period`, `ck_recommendations_origin`, `ck_run_clusters_template`, `ck_scores_scope`
 - `uq_scores_scope` is `NULLS NOT DISTINCT`
 - Partial indexes: `ix_recommendations_cluster` (`WHERE is_active`), `ix_scores_user_rank` (`WHERE scope = 'user'`)
 - `bump_recommendation_score()` + `trg_selection_score`: inserting a selection upserts the user-scope score
+- `ck_users_uko_scope` (in `20261009000000_ukos`): operational users must have a `uko_id`, others must not. Added `NOT VALID`, so pre-existing rows aren't checked; run `ALTER TABLE users VALIDATE CONSTRAINT ck_users_uko_scope;` once they are backfilled
 
 ### Switching repositories to the database
 

@@ -18,6 +18,18 @@ const AREAS = [
   { code: 'MLG', name: 'Area Malang' },
 ];
 
+const UKOS = [
+  { code: 'UKO001', name: 'BRI Unit Kediri Kota', area: 'KDR' },
+  { code: 'UKO002', name: 'BRI Unit Pare', area: 'KDR' },
+  { code: 'UKO003', name: 'BRI Unit Malang Kota', area: 'MLG' },
+];
+
+const USER_UKO: Record<string, string> = {
+  'ops.kediri.kota@example.com': 'UKO001',
+  'ops.kediri.pare@example.com': 'UKO002',
+  'ops.malang.kota@example.com': 'UKO003',
+};
+
 const USERS = [
   {
     email: 'regional.jatim@example.com',
@@ -139,7 +151,7 @@ const CLUSTERS = [
 
 const PERIOD = { start: new Date('2026-09-01'), end: new Date('2026-09-30') };
 
-/** Upserts the region, its areas, and users for every role. */
+/** Upserts the region, its areas and UKOs, and users for every role. */
 async function seedHierarchy() {
   const region = await prisma.region.upsert({
     where: { code: REGION.code },
@@ -157,12 +169,25 @@ async function seedHierarchy() {
     areaIds.set(area.code, row.id);
   }
 
+  const ukoIds = new Map<string, bigint>();
+  for (const { area, ...uko } of UKOS) {
+    const data = { ...uko, areaId: areaIds.get(area)!, regionId: region.id };
+    const row = await prisma.uko.upsert({
+      where: { code: uko.code },
+      update: data,
+      create: data,
+    });
+    ukoIds.set(uko.code, row.id);
+  }
+
   const users = [];
   for (const { area, ...user } of USERS) {
+    const uko = USER_UKO[user.email];
     const data = {
       ...user,
       regionId: region.id,
       areaId: area ? areaIds.get(area)! : null,
+      ukoId: uko ? ukoIds.get(uko)! : null,
     };
     users.push(
       await prisma.user.upsert({
@@ -260,8 +285,11 @@ async function main() {
   const metrics = await seedMetrics();
   await seedClusters();
   await seedMetricValues(users, metrics);
+  for (const user of users) {
+    console.log(`  user ${user.id}: ${user.fullName} (${user.role})`);
+  }
   console.log(
-    `Seeded ${users.length} users, ${metrics.length} metrics, ${CLUSTERS.length} cluster templates.`,
+    `Seeded ${users.length} users, ${UKOS.length} UKOs, ${metrics.length} metrics, ${CLUSTERS.length} cluster templates.`,
   );
 }
 

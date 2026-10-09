@@ -29,6 +29,40 @@ docker compose up --build --watch
 
 Rebuilds the backend or frontend whenever a file in that folder changes. Stop with `Ctrl+C`.
 
+### Run only the database in Docker (local development)
+
+Run Postgres in Docker and the backend/frontend directly on your machine (requires Node.js 24):
+
+```bash
+docker compose up -d db
+```
+
+In `backend/.env` set (use `127.0.0.1`, not `localhost` — the port is published on IPv4 only):
+
+```
+DATABASE_URL=postgresql://caps01:caps01_dev@127.0.0.1:5432/caps01
+```
+
+Then:
+
+```bash
+cd backend
+npm install
+npm run db:deploy   # apply migrations
+npm run db:seed     # sample data; prints the seeded user ids
+npm run start:dev   # http://localhost:3000/api
+```
+
+In another terminal, create `frontend/.env` with `VITE_USER_ID=<a seeded user id>` (e.g. `4` for a UKO user), then:
+
+```bash
+cd frontend
+npm install
+npm run dev         # http://localhost:5173
+```
+
+If the full stack is already running, stop the app containers first so ports 3000/8080 are free: `docker compose stop backend frontend`.
+
 ## Common commands
 
 | Task                       | Command                                              |
