@@ -1,21 +1,36 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { AuthUser } from '../auth/auth.types.js';
 import { UkoRepository } from './repositories/uko.repository.js';
+import { UkoAccessService } from './uko-access.service.js';
 import { UkoDetail, UkoSummary } from './uko.types.js';
 
 @Injectable()
 export class UkoService {
-  constructor(private readonly ukoRepository: UkoRepository) {}
+  constructor(
+    private readonly ukoRepository: UkoRepository,
+    private readonly ukoAccess: UkoAccessService,
+  ) {}
 
-  /** Returns summaries of every UKO unit. */
-  async findAll(): Promise<UkoSummary[]> {
-    return this.ukoRepository.findAll();
+  /** Returns summaries of the UKO units within the user's jurisdiction. */
+  async findAll(user: AuthUser): Promise<UkoSummary[]> {
+    const [summaries, codes] = await Promise.all([
+      this.ukoRepository.findAll(),
+      this.ukoAccess.accessibleCodes(user),
+    ]);
+    return summaries.filter((summary) => codes.has(summary.code));
   }
 
   /**
-   * Returns a UKO detail by code for the given period, throwing 404 if the code
-   * does not exist. An unknown or omitted period falls back to the UKO's default.
+   * Returns a UKO detail by code for the given period, throwing 403 outside the user's
+   * jurisdiction and 404 if the code does not exist. An unknown or omitted period falls
+   * back to the UKO's default.
    */
-  async findByCode(code: string, period?: string): Promise<UkoDetail> {
+  async findByCode(
+    user: AuthUser,
+    code: string,
+    period?: string,
+  ): Promise<UkoDetail> {
+    await this.ukoAccess.assertCanAccess(user, code);
     const record = await this.ukoRepository.findByCode(code);
     if (!record) {
       throw new NotFoundException(`UKO with code "${code}" not found`);
