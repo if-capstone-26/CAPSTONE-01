@@ -11,9 +11,9 @@ For Docker Compose, copy `.env.example` to `.env` in the repository root if `.en
 
 In PowerShell, create it without overwriting an existing local file:
 
-``powershell
+```powershell
 if (-not (Test-Path '.env')) { Copy-Item '.env.example' '.env' }
-``
+```
 
 `VITE_API_URL` and `VITE_USER_ID` are frontend build arguments; Vite embeds them in the browser bundle during image build, so rebuild the frontend after changing them. `VITE_USER_ID` selects a development/demo identity sent through `X-User-Id`; it is not production authentication. Never put secrets in `VITE_*` variables because bundle contents are public.
 
@@ -24,11 +24,11 @@ Seed the database before using flows that depend on demo users and data. To rese
 ```powershell
 docker compose down -v
 docker compose up --build -d
-docker compose run --rm migrate npx prisma migrate deploy
 docker compose run --rm migrate npx prisma db seed
 ```
 
 `docker compose down -v` deletes the local database volume.
+
 ## Run the app
 
 From the repo root:
