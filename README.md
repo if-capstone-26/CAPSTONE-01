@@ -5,6 +5,30 @@
 
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/)
 
+## Root environment file
+
+For Docker Compose, copy `.env.example` to `.env` in the repository root if `.env` does not already exist, then set local values there. Compose uses this file for build arguments and container environment variables. Do not commit `.env` or share secret values.
+
+In PowerShell, create it without overwriting an existing local file:
+
+``powershell
+if (-not (Test-Path '.env')) { Copy-Item '.env.example' '.env' }
+``
+
+`VITE_API_URL` and `VITE_USER_ID` are frontend build arguments; Vite embeds them in the browser bundle during image build, so rebuild the frontend after changing them. `VITE_USER_ID` selects a development/demo identity sent through `X-User-Id`; it is not production authentication. Never put secrets in `VITE_*` variables because bundle contents are public.
+
+`INGEST_API_KEY` is a backend runtime environment variable for `POST /api/ingest/runs`. Set its value in the local root `.env` to enable ingestion; leave it unset/empty to keep ingestion disabled. Do not commit or share the key.
+
+Seed the database before using flows that depend on demo users and data. To reset the local database and seed it:
+
+```powershell
+docker compose down -v
+docker compose up --build -d
+docker compose run --rm migrate npx prisma migrate deploy
+docker compose run --rm migrate npx prisma db seed
+```
+
+`docker compose down -v` deletes the local database volume.
 ## Run the app
 
 From the repo root:
