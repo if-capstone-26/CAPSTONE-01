@@ -1,31 +1,20 @@
-const severityClasses = {
-  critical: {
-    box: "border-orange-200 bg-orange-50",
-    icon: "bg-red-600",
-    title: "text-red-700",
-    text: "text-orange-800",
-  },
-  warning: {
-    box: "border-amber-200 bg-amber-50",
-    icon: "bg-amber-500",
-    title: "text-amber-800",
-    text: "text-amber-800",
-  },
-  info: {
-    box: "border-blue-200 bg-blue-50",
-    icon: "bg-blue-600",
-    title: "text-blue-800",
-    text: "text-blue-800",
-  },
-};
+import { getSeverity, sortAlerts } from "../utils/severity";
 
-export default function AlertBanner({ alerts }) {
+export default function AlertBanner({ alerts, highlighted = false }) {
   if (!alerts.length) return null;
 
   return (
-    <div className="space-y-2">
-      {alerts.map((alert) => {
-        const tone = severityClasses[alert.severity] ?? severityClasses.warning;
+    <section
+      id="ews-alerts"
+      tabIndex={-1}
+      aria-label="Peringatan dini (EWS)"
+      className={`space-y-2 rounded-lg outline-none transition-shadow duration-500 ${
+        highlighted ? "ring-4 ring-blue-400/60 ring-offset-4" : ""
+      }`}
+    >
+      {sortAlerts(alerts).map((alert) => {
+        const tone = getSeverity(alert.severity);
+        const Icon = tone.icon;
         return (
           <div
             key={alert.id}
@@ -33,17 +22,22 @@ export default function AlertBanner({ alerts }) {
           >
             <span
               aria-hidden="true"
-              className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white ${tone.icon}`}
+              className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${tone.iconWrap}`}
             >
-              !
+              <Icon size={16} />
             </span>
-            <div>
-              <p className={`text-sm font-semibold ${tone.title}`}>{alert.title}</p>
-              <p className={`text-sm ${tone.text}`}>{alert.description}</p>
+            <div className="min-w-0 flex-1">
+              <p className={`flex flex-wrap items-center gap-2 text-sm font-semibold ${tone.title}`}>
+                <span className={`rounded px-1.5 py-0.5 text-xs font-medium ${tone.badge}`}>
+                  {tone.label}
+                </span>
+                {alert.title}
+              </p>
+              <p className={`mt-0.5 text-sm ${tone.text}`}>{alert.description}</p>
             </div>
           </div>
         );
       })}
-    </div>
+    </section>
   );
 }
