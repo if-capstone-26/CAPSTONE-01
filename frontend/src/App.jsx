@@ -85,7 +85,9 @@ export default function App() {
           onSelect={setSelectedKpi}
         />
         <TrendChart
+          key={selectedKpi}
           trend={data.trends[selectedKpi]}
+          breakdown={selectedKpi === "dpk" ? data.dpkBreakdown : null}
           rangeLabel={data.period.rangeLabel}
         />
         <ProductTable groups={data.productGroups} />
