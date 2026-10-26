@@ -14,6 +14,9 @@ import TrendChart from "./components/TrendChart";
 import ProductTable from "./components/ProductTable";
 import AnalysisPanel from "./components/AnalysisPanel";
 import RecommendationPanel from "./components/RecommendationPanel";
+import EwsAlertModal from "./components/EwsAlertModal";
+import { markEwsSeen, shouldShowEws } from "./utils/ewsSession";
+import { getWorstSeverity, isActionable } from "./utils/severity";
 
 export default function App() {
   const [user, setUser] = useState(null);
@@ -22,6 +25,8 @@ export default function App() {
   const [period, setPeriod] = useState(null);
   const [selectedKpi, setSelectedKpi] = useState(null);
   const [error, setError] = useState(null);
+  const [isEwsOpen, setIsEwsOpen] = useState(false);
+  const [isAlertHighlighted, setIsAlertHighlighted] = useState(false);
 
   useEffect(() => {
     async function load() {
@@ -36,6 +41,7 @@ export default function App() {
       setPeriod(detail.period.active);
       setSelectedKpi(detail.defaultTrend);
       setRecommendations(recs);
+      setIsEwsOpen(shouldShowEws(me.uko.code, detail.alerts));
     }
     load().catch(setError);
   }, []);
@@ -50,6 +56,21 @@ export default function App() {
       .catch(setError);
   }
 
+  function closeEws() {
+    setIsEwsOpen(false);
+    if (data) markEwsSeen(data.uko.code, data.alerts);
+  }
+
+  function viewEwsDetail() {
+    closeEws();
+    const banner = document.getElementById("ews-alerts");
+    if (!banner) return;
+    banner.scrollIntoView({ behavior: "smooth", block: "center" });
+    banner.focus({ preventScroll: true });
+    setIsAlertHighlighted(true);
+    setTimeout(() => setIsAlertHighlighted(false), 2500);
+  }
+
   if (error) return <p className="p-6 text-red-600">Gagal memuat data.</p>;
   if (!user) return <p className="p-6">Memuat...</p>;
 
@@ -58,7 +79,7 @@ export default function App() {
   if (!user.uko) {
     return (
       <div className="min-h-screen bg-slate-50">
-        <TopBar user={topBarUser} hasNotification />
+        <TopBar user={topBarUser} />
         <p className="p-6 text-sm text-slate-600">
           Dashboard UKO hanya tersedia untuk Pimpinan UKO.
         </p>
@@ -70,15 +91,25 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-50">
-      <TopBar user={topBarUser} hasNotification />
+      <TopBar
+        user={topBarUser}
+        alertCount={data.alerts.filter(isActionable).length}
+        alertLevel={getWorstSeverity(data.alerts)}
+        onBellClick={() => setIsEwsOpen(true)}
+      />
       <main className="mx-auto max-w-[1440px] space-y-4 p-6">
-        <UkoHeader uko={data.uko} status={data.status} />
+        <UkoHeader
+          uko={data.uko}
+          status={data.status}
+          alerts={data.alerts}
+          onStatusClick={() => setIsEwsOpen(true)}
+        />
         <PeriodSelector
           period={data.period}
           activeId={period}
           onChange={changePeriod}
         />
-        <AlertBanner alerts={data.alerts} />
+        <AlertBanner alerts={data.alerts} highlighted={isAlertHighlighted} />
         <KpiCards
           kpis={data.kpis}
           selectedId={selectedKpi}
@@ -100,6 +131,13 @@ export default function App() {
           />
         )}
       </main>
+      <EwsAlertModal
+        open={isEwsOpen}
+        alerts={data.alerts}
+        ukoName={data.uko.name}
+        onClose={closeEws}
+        onViewDetail={viewEwsDetail}
+      />
     </div>
   );
 }
