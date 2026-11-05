@@ -1,77 +1,141 @@
-"""Daily deposit (DPK / Simpanan) series per office."""
+"""Daily deposit balances per office and leaf product.
+
+Balances accumulate:  S(t) = S(t-1) * exp(r_t)  — geometric Brownian motion, so balances are lognormal —
+extended with GARCH volatility, fat-tailed hierarchical shocks, jumps, calendar effects and rate-driven
+shifts between CASA and deposito. No transactions happen on weekends / holidays. Interest accrues every
+calendar day and is credited to the balance per period: tabungan & giro at month end, deposito on its
+monthly placement date.
+"""
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import numpy as np
-import pandas as pd
 
 from . import config as cfg
-from .frames import collect, wide_frame
+from .bank_calendar import BankCalendar, activity_weights
+from .hierarchy import OfficeGroups
+from .products import CASA_PRODUCTS, DEPOSITO_PRODUCTS, DPK_PRODUCTS, product_index
+from .rates import RateScenario, smooth_toward
+from .scenarios import OfficeProfiles
+from .seasonality import dpk_seasonality
+from .shocks import annual_to_daily_vol, garch_returns, hierarchical_shocks, poisson_jumps
 
-DPK_SEGMENTS = [
-    "DPK IWS", "CASA IWS", "GIRO IWS", "TABUNGAN", "DEPOSITO IWS",
-    "DPK NWS", "CASA NWS", "GIRO NWS", "DEPOSITO NWS",
-    "GIRO CORP", "DEPOSITO CORP",
-]
-
-# Range of the total deposit base per office type. The UNIT bounds are reversed (low > high);
-# numpy still samples between them. Kept as-is so the published CSVs stay reproducible.
-BASE_TOTAL_RANGE = {
-    cfg.CABANG: (6e11, 1.2e12),
-    cfg.KCP: (1.5e11, 3.5e11),
-    cfg.UNIT: (6e10, 1.4e10),
-    cfg.KANTOR_KAS: (1.5e10, 4e10),
+ANNUAL_VOL = {"tabungan": 0.06, "giro_retail": 0.12, "giro_corp": 0.40, "depo_retail": 0.07, "depo_corp": 0.30}
+# Corporate balances revert towards their trend after large moves (half-life ~25-35 business days).
+MEAN_REVERSION = {"tabungan": 0.0, "giro_retail": 0.0, "giro_corp": 0.025, "depo_retail": 0.0, "depo_corp": 0.02}
+# Change in annual growth per +1 pp of the product's rate above its recent (EMA) level: a rate hike pulls
+# funds into deposito and out of CASA for a few months, a cut does the opposite.
+RATE_SENSITIVITY = {"tabungan": -0.30, "giro_retail": -0.20, "giro_corp": -0.40, "depo_retail": 0.60, "depo_corp": 0.80}
+RATE_MEMORY_DAYS = 120  # half-life of the reference rate customers compare against
+# Jump size distributions (mean, sd of the log jump): corporate funds move in large blocks, retail in small ones.
+JUMP_DOWN_SHARE = 0.6
+JUMP_SIZES = {
+    "tabungan": ((-0.025, 0.010), (0.020, 0.010)),
+    "giro_retail": ((-0.060, 0.030), (0.050, 0.025)),
+    "giro_corp": ((-0.220, 0.120), (0.160, 0.100)),
+    "depo_retail": ((-0.035, 0.015), (0.030, 0.015)),
+    "depo_corp": ((-0.200, 0.100), (0.150, 0.080)),
 }
-CORP_SHARE = {cfg.CABANG: 0.10, cfg.KCP: 0.10, cfg.UNIT: 0.02, cfg.KANTOR_KAS: 0.0}
+INTEREST_TAX = 0.20  # final tax withheld before interest is credited
+SEASONAL_DISPERSION = 0.5  # spread of calendar-effect strength across offices
+# Transaction activity on weekends / holidays relative to a business day. Retail customers keep using ATM,
+# BRImo, QRIS and BI-FAST; corporate transfers (RTGS/SKN) and deposito placements wait for the next business day.
+CLOSED_DAY_ACTIVITY = {"tabungan": 0.40, "giro_retail": 0.20, "giro_corp": 0.0, "depo_retail": 0.0, "depo_corp": 0.0}
 
 
-def _office_series(tipe: str, risk: str, dates: list[str], rng: np.random.RandomState) -> dict[str, np.ndarray]:
-    n = len(dates)
-    time_trend = 1.0 + np.linspace(0, 0.05, n)
-    month_end_spike = np.array([0.03 if int(d.split("-")[2]) >= 25 else 0.0 for d in dates])
-
-    base_total = rng.uniform(*BASE_TOTAL_RANGE[tipe])
-    corp_share = CORP_SHARE[tipe]
-    noise = rng.normal(1.0, 0.008, n)
-
-    tabungan = base_total * 0.45 * time_trend * (1.0 + month_end_spike) * noise
-    giro_nws = base_total * 0.15 * time_trend * (1.0 + month_end_spike * 0.5) * noise
-    depo_nws = base_total * 0.20 * time_trend * noise
-    giro_corp = base_total * corp_share * time_trend * noise
-    depo_corp = base_total * corp_share * time_trend * noise
-
-    # Corporate-deposit anomalies for problematic branches (EWS scenarios).
-    if risk == cfg.BERMASALAH and tipe == cfg.CABANG:
-        giro_corp[80:120] *= 0.65
-        depo_corp[210:240] *= 0.60
-
-    casa_nws = tabungan + giro_nws
-    casa_iws = casa_nws + giro_corp
-    depo_iws = depo_nws + depo_corp
-    return {
-        "DPK IWS": casa_iws + depo_iws,
-        "CASA IWS": casa_iws,
-        "GIRO IWS": giro_nws + giro_corp,
-        "TABUNGAN": tabungan,
-        "DEPOSITO IWS": depo_iws,
-        "DPK NWS": casa_nws + depo_nws,
-        "CASA NWS": casa_nws,
-        "GIRO NWS": giro_nws,
-        "DEPOSITO NWS": depo_nws,
-        "GIRO CORP": giro_corp,
-        "DEPOSITO CORP": depo_corp,
-    }
+@dataclass(frozen=True)
+class DpkResult:
+    balance: np.ndarray  # (N, P, T) end-of-day balance, Rupiah
+    interest_expense: np.ndarray  # (N, T) gross interest accrued per day (beban bunga)
 
 
-def generate_dpk(offices: pd.DataFrame, dates: list[str], rng: np.random.RandomState) -> dict[str, pd.DataFrame]:
-    """Returns {relative CSV path: DataFrame} for every DPK segment."""
-    rows = collect(DPK_SEGMENTS)
-    for _, office in offices.iterrows():
-        series = _office_series(office["TIPE KANTOR"], office["Risk_Profile"], dates, rng)
-        for segment in DPK_SEGMENTS:
-            rows[segment].append(np.round(series[segment], 0))
+def _per_product(values: dict[str, float]) -> np.ndarray:
+    return np.array([values[p] for p in DPK_PRODUCTS])
 
-    return {
-        f"dpk/dpk_{segment.lower().replace(' ', '_')}_harian.csv": wide_frame(offices, rows[segment], dates)
-        for segment in DPK_SEGMENTS
-    }
+
+def customer_rates(rates: RateScenario, premium: np.ndarray) -> np.ndarray:
+    """(N, P, T) rate paid to customers, % p.a."""
+    base = np.array([rates.deposit[p] for p in DPK_PRODUCTS])  # (P, T)
+    return np.maximum(base[None, :, :] + premium[:, :, None], 0.0)
+
+
+def simulate_dpk(
+    rng: np.random.Generator,
+    groups: OfficeGroups,
+    profiles: OfficeProfiles,
+    calendar: BankCalendar,
+    rates: RateScenario,
+) -> DpkResult:
+    n, n_products, n_days = profiles.dpk_initial.shape + (calendar.n_days,)
+    activity = activity_weights(calendar.business, _per_product(CLOSED_DAY_ACTIVITY))  # (P, T)
+    offered = profiles.dpk_initial > 0
+
+    daily_vol = annual_to_daily_vol(_per_product(ANNUAL_VOL))[None, :] * profiles.dpk_vol_mult
+    shocks = hierarchical_shocks(rng, groups, n_products, n_days)
+    diffusion = garch_returns(shocks, daily_vol, activity)
+    jumps = np.zeros((n, n_products, n_days))
+    for p, product in enumerate(DPK_PRODUCTS):
+        down, up = JUMP_SIZES[product]
+        intensity = profiles.dpk_jump_intensity[:, p : p + 1]
+        jumps[:, p : p + 1] = poisson_jumps(rng, intensity, activity[p], JUMP_DOWN_SHARE, down, up)
+    # Calendar effects are shared, but their strength differs per office (customer base, local economy).
+    dispersion = rng.lognormal(0.0, SEASONAL_DISPERSION, (n, n_products, 1))
+    seasonal = dpk_seasonality(calendar, activity)[None, :, :] * dispersion
+    kappa = _per_product(MEAN_REVERSION)[None, :]
+    sensitivity = _per_product(RATE_SENSITIVITY)[None, :]
+
+    rate = customer_rates(rates, profiles.deposit_premium)
+    rate_gap = rate - smooth_toward(rate, RATE_MEMORY_DAYS)  # pp above the recent level
+    drift = profiles.dpk_drift + sensitivity[:, :, None] * rate_gap  # annual
+
+    casa = product_index(CASA_PRODUCTS)
+    depo = product_index(DEPOSITO_PRODUCTS)
+    day_of_month = calendar.dates.day.to_numpy()
+    days_in_month = calendar.dates.days_in_month.to_numpy()
+
+    log_balance = np.zeros((n, n_products))
+    log_trend = np.zeros((n, n_products))
+    accrued = np.zeros((n, n_products))
+    balance = np.zeros((n, n_products, n_days))
+    expense = np.zeros((n, n_days))
+
+    for t in range(n_days):
+        opening = profiles.open_day == t
+        if opening.any():
+            log_balance[opening] = np.log(np.where(offered[opening], profiles.dpk_initial[opening], 1.0))
+            log_trend[opening] = log_balance[opening]
+        alive = (profiles.open_day <= t)[:, None] & offered
+
+        weight = activity[:, t][None, :]  # (1, P): share of a business day's activity
+        if weight.any():
+            mu = drift[:, :, t] / cfg.BUSINESS_DAYS_PER_YEAR * weight
+            step = mu - 0.5 * daily_vol**2 * weight + diffusion[:, :, t] + jumps[:, :, t] + seasonal[:, :, t]
+            step += profiles.dpk_event_returns[:, :, t] - kappa * weight * (log_balance - log_trend)
+            moving = alive & (weight > 0)
+            log_balance = np.where(moving, log_balance + step, log_balance)
+            log_trend = np.where(moving, log_trend + mu, log_trend)
+
+        current = np.where(alive, np.exp(log_balance), 0.0)
+        daily_interest = current * rate[:, :, t] / 100.0 / cfg.DAYS_PER_YEAR
+        accrued += daily_interest
+        expense[:, t] = daily_interest.sum(axis=1)
+
+        credit = np.zeros((n, n_products), dtype=bool)
+        if calendar.month_end[t]:
+            credit[:, casa] = True
+        credit_day = np.minimum(profiles.deposito_credit_day, days_in_month[t])
+        credit[:, depo] |= (credit_day == day_of_month[t])[:, None]
+        credit &= alive
+        if credit.any():
+            credited = np.where(credit, accrued * (1.0 - INTEREST_TAX), 0.0)
+            growth = np.log1p(np.divide(credited, current, out=np.zeros_like(current), where=current > 0))
+            log_balance += growth
+            log_trend += growth
+            accrued = np.where(credit, 0.0, accrued)
+            current = np.where(alive, np.exp(log_balance), 0.0)
+
+        balance[:, :, t] = current
+
+    return DpkResult(balance=balance, interest_expense=expense)

@@ -1,7 +1,7 @@
-"""Generate the dummy daily banking datasets into ml/data/.
+"""Generate the synthetic daily banking datasets into ml/data/.
 
 Usage (from the repo root):
-    python ml/scripts/generate_datasets.py           # (re)write ml/data/{dpk,loan,ratio}/*.csv
+    python ml/scripts/generate_datasets.py           # (re)write every CSV under ml/data/
     python ml/scripts/generate_datasets.py --check   # verify committed CSVs match the generator
 """
 
@@ -33,6 +33,16 @@ def find_mismatches(expected_dir: Path, actual_dir: Path, relative_paths: list[s
     return mismatches
 
 
+def find_stale(output_dir: Path, relative_paths: list[str]) -> list[str]:
+    """CSV files in output_dir that the generator no longer produces."""
+    produced = set(relative_paths)
+    return sorted(
+        p.relative_to(output_dir).as_posix()
+        for p in output_dir.rglob("*.csv")
+        if p.relative_to(output_dir).as_posix() not in produced
+    )
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR, help="default: ml/data")
@@ -44,22 +54,26 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
     datasets = generate_all(seed=args.seed)
+    stale = find_stale(args.output_dir, list(datasets)) if args.output_dir.is_dir() else []
 
     if args.check:
         with tempfile.TemporaryDirectory() as tmp:
             write_datasets(datasets, Path(tmp))
             mismatches = find_mismatches(Path(tmp), args.output_dir, list(datasets))
-        if mismatches:
-            print(f"{len(mismatches)} file(s) differ from the generator output:")
-            for relative_path in mismatches:
-                print(f"  {relative_path}")
+        problems = [f"  differs: {p}" for p in mismatches] + [f"  not generated: {p}" for p in stale]
+        if problems:
+            print(f"{len(problems)} problem(s) with {args.output_dir}:")
+            print("\n".join(problems))
             return 1
         print(f"OK: {len(datasets)} CSV files in {args.output_dir} match the generator (seed {args.seed}).")
         return 0
 
     for path in write_datasets(datasets, args.output_dir):
-        print(f"wrote {path.relative_to(args.output_dir)} ({path.stat().st_size / 1024:.1f} KB)")
+        print(f"wrote {path.relative_to(args.output_dir).as_posix()} ({path.stat().st_size / 1024:.0f} KB)")
     print(f"{len(datasets)} CSV files written to {args.output_dir}")
+    if stale:
+        print("warning: these CSV files are not produced by the generator anymore (delete them):")
+        print("\n".join(f"  {p}" for p in stale))
     return 0
 
 

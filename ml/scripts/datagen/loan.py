@@ -1,67 +1,132 @@
-"""Daily loan series per office: outstanding (OS), special mention (KOL2) and NPL."""
+"""Daily loan book per office and segment: outstanding (OS), Kol-2 and NPL, interest income and CKPN.
+
+OS accumulates like the deposits (GBM + GARCH + hierarchical fat-tailed shocks, business days only).
+Kol-2 / NPL ratios follow a mean-reverting logit process around each office's scenario path, so quality
+drifts, overshoots and recovers instead of moving in straight lines. Kol-2 and NPL are parts of OS.
+"""
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import numpy as np
-import pandas as pd
 
 from . import config as cfg
-from .frames import collect, wide_frame
+from .bank_calendar import BankCalendar
+from .hierarchy import OfficeGroups
+from .products import LOAN_SEGMENTS
+from .rates import RateScenario
+from .scenarios import OfficeProfiles
+from .seasonality import kol2_intramonth, loan_seasonality
+from .shocks import annual_to_daily_vol, garch_returns, hierarchical_shocks
 
-LOAN_SEGMENTS = ["total", "mikro", "small", "konsumer", "medium"]
-LOAN_METRICS = ["os", "kol2", "npl"]
-LOAN_KEYS = [f"{metric}_{segment}" for metric in LOAN_METRICS for segment in LOAN_SEGMENTS]
+ANNUAL_VOL = {"mikro": 0.05, "small": 0.07, "konsumer": 0.04, "medium": 0.10}
+RATE_SENSITIVITY = -0.02  # annual growth change per +1 pp of the segment yield vs its start
 
-# Outstanding base per segment and office type (KANTOR KAS has no loans).
-OS_BASE = {
-    cfg.CABANG: {"mikro": 2.5e11, "small": 3.5e11, "konsumer": 1.8e11, "medium": 4.5e11},
-    cfg.KCP: {"mikro": 9e10, "small": 1.2e11, "konsumer": 6e10, "medium": 0.0},
-    cfg.UNIT: {"mikro": 1.1e11, "small": 0.0, "konsumer": 2.5e10, "medium": 0.0},
-    cfg.KANTOR_KAS: {"mikro": 0.0, "small": 0.0, "konsumer": 0.0, "medium": 0.0},
-}
+QUALITY_REVERSION = 0.03  # per business day, in logit space
+QUALITY_VOL = 0.05  # daily logit shock scale
+MAX_KOL2, MAX_NPL = 0.25, 0.20
 
-# (KOL2 rate range, NPL rate range) per risk profile.
-RATE_RANGE = {
-    cfg.SEHAT: ((0.025, 0.035), (0.012, 0.018)),
-    cfg.AGAK_RAWAN: ((0.040, 0.055), (0.028, 0.035)),
-    cfg.BERMASALAH: ((0.058, 0.075), (0.048, 0.062)),
-}
-
-
-def _office_series(tipe: str, risk: str, n: int, rng: np.random.RandomState) -> dict[str, np.ndarray]:
-    noise = rng.normal(1.0, 0.003, n)
-    growth = 1.0 + np.linspace(0, 0.04, n)
-
-    outstanding = {
-        segment: base * growth * noise if base > 0 else np.zeros(n)
-        for segment, base in OS_BASE[tipe].items()
-    }
-    outstanding = {"total": sum(outstanding.values()), **outstanding}
-
-    kol2_range, npl_range = RATE_RANGE[risk]
-    kol2_rate = rng.uniform(*kol2_range)
-    npl_rate = rng.uniform(*npl_range)
-    if risk == cfg.BERMASALAH:
-        # Deteriorating loan quality over the year.
-        kol2_rates = kol2_rate * (1.0 + np.linspace(0, 0.3, n))
-        npl_rates = npl_rate * (1.0 + np.linspace(0, 0.4, n))
-    else:
-        kol2_rates, npl_rates = np.full(n, kol2_rate), np.full(n, npl_rate)
-
-    series = {}
-    for segment in LOAN_SEGMENTS:
-        series[f"os_{segment}"] = outstanding[segment]
-        series[f"kol2_{segment}"] = outstanding[segment] * kol2_rates
-        series[f"npl_{segment}"] = outstanding[segment] * npl_rates
-    return series
+# CKPN (impairment allowance) model: stage coverage of the outstanding stock plus provisions for new defaults.
+COVERAGE = {"current": 0.008, "kol2": 0.12, "npl": 0.55}
+DEFAULT_FLOW = {"npl": 1.2, "kol2": 0.25}  # annual new-default rate per unit of NPL / Kol-2 ratio
+LOSS_GIVEN_DEFAULT = 0.65
 
 
-def generate_loan(offices: pd.DataFrame, dates: list[str], rng: np.random.RandomState) -> dict[str, pd.DataFrame]:
-    """Returns {relative CSV path: DataFrame} for every loan metric x segment."""
-    rows = collect(LOAN_KEYS)
-    for _, office in offices.iterrows():
-        series = _office_series(office["TIPE KANTOR"], office["Risk_Profile"], len(dates), rng)
-        for key in LOAN_KEYS:
-            rows[key].append(np.round(series[key], 0))
+@dataclass(frozen=True)
+class LoanResult:
+    outstanding: np.ndarray  # (N, S, T)
+    kol2: np.ndarray  # (N, S, T)
+    npl: np.ndarray  # (N, S, T)
+    interest_income: np.ndarray  # (N, T) accrued on performing loans
+    ckpn_expense: np.ndarray  # (N, T) impairment charge (can be negative on releases)
 
-    return {f"loan/loan_{key}_harian.csv": wide_frame(offices, rows[key], dates) for key in LOAN_KEYS}
+
+def _logit(p: np.ndarray) -> np.ndarray:
+    p = np.clip(p, 1e-6, 1 - 1e-6)
+    return np.log(p / (1 - p))
+
+
+def _expit(x: np.ndarray) -> np.ndarray:
+    return 1.0 / (1.0 + np.exp(-x))
+
+
+def carry_forward(values: np.ndarray, active: np.ndarray) -> np.ndarray:
+    """Holds the last active-day value over inactive days (last axis is time)."""
+    idx = np.where(active, np.arange(len(active)), 0)
+    np.maximum.accumulate(idx, out=idx)
+    return values[..., idx]
+
+
+def quality_ratios(
+    rng: np.random.Generator, groups: OfficeGroups, target: np.ndarray, business: np.ndarray, cap: float
+) -> np.ndarray:
+    """(N, S, T) ratio path: logit-OU around `target` with hierarchical fat-tailed shocks."""
+    n, n_segments, n_days = target.shape
+    shocks = hierarchical_shocks(rng, groups, n_segments, n_days) * QUALITY_VOL
+    goal = _logit(target)
+    state = goal[:, :, 0].copy()
+    out = np.empty_like(target)
+    for t in range(n_days):
+        if business[t]:
+            state = state + QUALITY_REVERSION * (goal[:, :, t] - state) + shocks[:, :, t]
+        out[:, :, t] = _expit(state)
+    return np.minimum(out, cap)
+
+
+def simulate_loans(
+    rng: np.random.Generator,
+    groups: OfficeGroups,
+    profiles: OfficeProfiles,
+    calendar: BankCalendar,
+    rates: RateScenario,
+) -> LoanResult:
+    n, n_segments = profiles.loan_initial.shape
+    n_days = calendar.n_days
+    business = calendar.business
+    offered = profiles.loan_initial > 0
+
+    daily_vol = annual_to_daily_vol(np.array([ANNUAL_VOL[s] for s in LOAN_SEGMENTS]))[None, :] * profiles.loan_vol_mult
+    diffusion = garch_returns(hierarchical_shocks(rng, groups, n_segments, n_days), daily_vol, business)
+    seasonal = loan_seasonality(calendar)[None, :, :]
+    yields = np.array([rates.loan[s] for s in LOAN_SEGMENTS])  # (S, T)
+    drift = profiles.loan_drift + RATE_SENSITIVITY * (yields - yields[:, :1])[None, :, :]
+
+    log_os = np.zeros((n, n_segments))
+    outstanding = np.zeros((n, n_segments, n_days))
+    for t in range(n_days):
+        opening = profiles.open_day == t
+        if opening.any():
+            log_os[opening] = np.log(np.where(offered[opening], profiles.loan_initial[opening], 1.0))
+        alive = (profiles.open_day <= t)[:, None] & offered
+        if business[t]:
+            mu = drift[:, :, t] / cfg.BUSINESS_DAYS_PER_YEAR
+            step = mu - 0.5 * daily_vol**2 + diffusion[:, :, t] + seasonal[:, :, t]
+            log_os = np.where(alive, log_os + step, log_os)
+        outstanding[:, :, t] = np.where(alive, np.exp(log_os), 0.0)
+
+    intramonth = carry_forward(kol2_intramonth(calendar), business)
+    kol2_ratio = np.minimum(quality_ratios(rng, groups, profiles.kol2_target, business, MAX_KOL2) * intramonth, MAX_KOL2)
+    npl_ratio = quality_ratios(rng, groups, profiles.npl_target, business, MAX_NPL)
+    kol2 = outstanding * kol2_ratio
+    npl = outstanding * npl_ratio
+
+    performing = outstanding - npl
+    interest_income = (performing * yields[None, :, :] / 100.0 / cfg.DAYS_PER_YEAR).sum(axis=1)
+
+    allowance = (
+        COVERAGE["current"] * (outstanding - kol2 - npl) + COVERAGE["kol2"] * kol2 + COVERAGE["npl"] * npl
+    ).sum(axis=1)
+    allowance_change = np.diff(allowance, axis=1, prepend=allowance[:, :1])
+    opened_today = np.arange(n_days)[None, :] == profiles.open_day[:, None]
+    allowance_change = np.where(opened_today, 0.0, allowance_change)
+    new_defaults = (
+        (DEFAULT_FLOW["npl"] * npl + DEFAULT_FLOW["kol2"] * kol2).sum(axis=1) * LOSS_GIVEN_DEFAULT / cfg.DAYS_PER_YEAR
+    )
+    return LoanResult(
+        outstanding=outstanding,
+        kol2=kol2,
+        npl=npl,
+        interest_income=interest_income,
+        ckpn_expense=allowance_change + new_defaults,
+    )
