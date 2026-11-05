@@ -11,6 +11,7 @@ END_DATE = "2026-10-31"
 
 # Written explicitly so output is byte-identical on every OS.
 CSV_LINE_TERMINATOR = "\n"
+CSV_NA_REP = "NaN"  # ratios that do not apply (no loans, no deposits, office not open yet)
 
 DAYS_PER_YEAR = 365
 BUSINESS_DAYS_PER_YEAR = 250

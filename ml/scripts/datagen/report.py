@@ -10,14 +10,24 @@ from .validation import ValidationResult
 SECTION_TITLES = {
     "acuan": (
         "Rasio UKO sehat vs acuan resmi",
-        "Median UKO berskenario `sehat` pada posisi akhir data, dibandingkan dengan batas regulasi BI/OJK dan "
-        "angka BRI FY2025 (konsolidasi). COF UKO wajar sedikit di bawah angka BRI karena BRI juga menanggung "
+        "Median UKO berskenario `sehat` pada posisi akhir data, dibandingkan dengan angka BRI FY2025 (konsolidasi) "
+        "dan kerangka regulasi yang berlaku (POJK 4/2016 & SEOJK 14/2017; POJK 15/2017 sudah dicabut oleh "
+        "POJK 5/2024). COF UKO wajar sedikit di bawah angka BRI karena BRI juga menanggung "
         "pendanaan wholesale yang lebih mahal. Rasio kredit hanya dihitung untuk UKO yang punya kredit.",
+    ),
+    "awal_tahun": (
+        "Rasio di awal tahun & rentang wajar",
+        "Semua beban diakru harian (opex per hari kalender, biaya sekali-jalan diamortisasi 90 hari, CKPN dihitung "
+        "ulang tiap akhir bulan lalu dibentuk bertahap 3 bulan), sehingga rasio YTD sudah stabil sejak awal "
+        "Januari. Rasio yang tidak berlaku ditulis `NaN` dan tidak ikut dihitung di statistik. Batas wajar mencakup "
+        "skenario stres (mis. BOPO > 100% pada `kredit_memburuk`, COC negatif saat CKPN di-release pada `pemulihan`).",
     ),
     "distribusi": (
         "Distribusi, fat tail & volatility clustering",
         "Return harian = perubahan log saldo pada hari kerja. Excess kurtosis > 0 berarti ekor lebih tebal dari "
-        "distribusi normal; autokorelasi abs(return) > 0 berarti volatilitas mengelompok (GARCH). Saldo antar UKO "
+        "distribusi normal. Volatility clustering diuji dengan autokorelasi abs(return) dan uji Ljung-Box Q(10) per "
+        "seri (kritis 18,31 pada 5%); jump ikut memicu periode volatil sehingga clustering dana korporasi tidak "
+        "tertutup oleh jump. Saldo antar UKO "
         "menceng kanan sedangkan log-saldonya hampir simetris, ciri distribusi lognormal.",
     ),
     "korelasi": (

@@ -23,14 +23,19 @@ from .shocks import annual_to_daily_vol, garch_returns, hierarchical_shocks
 ANNUAL_VOL = {"mikro": 0.05, "small": 0.07, "konsumer": 0.04, "medium": 0.10}
 RATE_SENSITIVITY = -0.02  # annual growth change per +1 pp of the segment yield vs its start
 
-QUALITY_REVERSION = 0.03  # per business day, in logit space
-QUALITY_VOL = 0.05  # daily logit shock scale
+QUALITY_REVERSION = 0.01  # per business day, logit deviation from the scenario path (half-life ~3 months)
+QUALITY_VOL = 0.02  # daily logit shock scale
 MAX_KOL2, MAX_NPL = 0.25, 0.20
 
 # CKPN (impairment allowance) model: stage coverage of the outstanding stock plus provisions for new defaults.
 COVERAGE = {"current": 0.008, "kol2": 0.12, "npl": 0.55}
 DEFAULT_FLOW = {"npl": 1.2, "kol2": 0.25}  # annual new-default rate per unit of NPL / Kol-2 ratio
 LOSS_GIVEN_DEFAULT = 0.65
+# The required allowance is re-estimated from the staging (Kol-2 / NPL) at every month end, as in a monthly
+# CKPN run, and each month's change is built up gradually: accrued evenly over the days of the next
+# ALLOWANCE_BUILD_MONTHS months. Daily noise in the quality ratios therefore never turns into large one-day
+# charges or releases, and a single bad month does not dominate the early-year (YTD) ratios.
+ALLOWANCE_BUILD_MONTHS = 3
 
 
 @dataclass(frozen=True)
@@ -39,7 +44,7 @@ class LoanResult:
     kol2: np.ndarray  # (N, S, T)
     npl: np.ndarray  # (N, S, T)
     interest_income: np.ndarray  # (N, T) accrued on performing loans
-    ckpn_expense: np.ndarray  # (N, T) impairment charge (can be negative on releases)
+    ckpn_expense: np.ndarray  # (N, T) impairment charge accrued daily (negative on net releases)
 
 
 def _logit(p: np.ndarray) -> np.ndarray:
@@ -61,17 +66,36 @@ def carry_forward(values: np.ndarray, active: np.ndarray) -> np.ndarray:
 def quality_ratios(
     rng: np.random.Generator, groups: OfficeGroups, target: np.ndarray, business: np.ndarray, cap: float
 ) -> np.ndarray:
-    """(N, S, T) ratio path: logit-OU around `target` with hierarchical fat-tailed shocks."""
+    """(N, S, T) ratio path: the scenario `target` plus a slow, mean-reverting logit deviation driven by
+    hierarchical fat-tailed shocks. Quality only changes on business days."""
     n, n_segments, n_days = target.shape
     shocks = hierarchical_shocks(rng, groups, n_segments, n_days) * QUALITY_VOL
-    goal = _logit(target)
-    state = goal[:, :, 0].copy()
+    goal = carry_forward(_logit(target), business)
+    deviation = np.zeros((n, n_segments))
     out = np.empty_like(target)
     for t in range(n_days):
         if business[t]:
-            state = state + QUALITY_REVERSION * (goal[:, :, t] - state) + shocks[:, :, t]
-        out[:, :, t] = _expit(state)
+            deviation = (1.0 - QUALITY_REVERSION) * deviation + shocks[:, :, t]
+        out[:, :, t] = _expit(goal[:, :, t] + deviation)
     return np.minimum(out, cap)
+
+
+def monthly_allowance_charge(required: np.ndarray, open_day: np.ndarray, calendar: BankCalendar) -> np.ndarray:
+    """(N, T) daily allowance charge: each month-end change of the required allowance, accrued evenly over the
+    following ALLOWANCE_BUILD_MONTHS months."""
+    n, n_days = required.shape
+    days = np.arange(n_days)
+    start = required[np.arange(n), open_day][:, None]
+    required = np.where(days[None, :] < open_day[:, None], start, required)  # no change before opening
+    month_ends = np.flatnonzero(calendar.month_end)
+    change = np.diff(required[:, month_ends], axis=1)  # (N, months-1): change over each completed month
+    charge = np.zeros((n, n_days))
+    for m, end in enumerate(month_ends[1:]):
+        for ahead in range(1, ALLOWANCE_BUILD_MONTHS + 1):
+            month = calendar.month_key == calendar.month_key[end] + ahead
+            if month.any():
+                charge[:, month] += change[:, m : m + 1] / ALLOWANCE_BUILD_MONTHS / month.sum()
+    return np.where(days[None, :] >= open_day[:, None], charge, 0.0)
 
 
 def simulate_loans(
@@ -117,9 +141,7 @@ def simulate_loans(
     allowance = (
         COVERAGE["current"] * (outstanding - kol2 - npl) + COVERAGE["kol2"] * kol2 + COVERAGE["npl"] * npl
     ).sum(axis=1)
-    allowance_change = np.diff(allowance, axis=1, prepend=allowance[:, :1])
-    opened_today = np.arange(n_days)[None, :] == profiles.open_day[:, None]
-    allowance_change = np.where(opened_today, 0.0, allowance_change)
+    allowance_change = monthly_allowance_charge(allowance, profiles.open_day, calendar)
     new_defaults = (
         (DEFAULT_FLOW["npl"] * npl + DEFAULT_FLOW["kol2"] * kol2).sum(axis=1) * LOSS_GIVEN_DEFAULT / cfg.DAYS_PER_YEAR
     )

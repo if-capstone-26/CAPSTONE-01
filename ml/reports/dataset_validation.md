@@ -4,7 +4,7 @@ Sumber: `ml/data` · periode 2025-01-01 s.d. 2026-10-31 · seed 42
 
 Dibuat otomatis oleh `python ml/scripts/validate_datasets.py`; jangan diedit manual.
 
-## Ringkasan: 24/24 cek lolos
+## Ringkasan: 27/27 cek lolos
 
 | Cek | Hasil | Detail |
 | --- | --- | --- |
@@ -14,49 +14,67 @@ Dibuat otomatis oleh `python ml/scripts/validate_datasets.py`; jangan diedit man
 | Kol-2 + NPL tidak melebihi OS | ✅ | 0 sel melanggar |
 | Segmen sesuai tipe kantor (Medium hanya RO, KK tanpa kredit, Unit tanpa Small) | ✅ | medium di luar RO=0, kredit KK=0, small di Unit=0 |
 | Kredit tidak bergerak di weekend / libur nasional | ✅ | perubahan maks 0 |
-| Hari libur: tabungan & giro retail tetap bergerak (ATM/mobile) tapi lebih tenang dari hari kerja | ✅ | volatilitas libur/hari kerja tabungan=0.55, volatilitas libur/hari kerja giro_retail=0.38 |
+| Hari libur: tabungan & giro retail tetap bergerak (ATM/mobile) tapi lebih tenang dari hari kerja | ✅ | volatilitas libur/hari kerja tabungan=0.56, volatilitas libur/hari kerja giro_retail=0.40 |
 | Hari libur: giro korporasi diam (RTGS/SKN tutup), hanya berubah saat bunga dikreditkan | ✅ | perubahan maks di hari libur selain akhir bulan 0 |
 | Tabungan terus tertarik selama libur & cuti bersama Lebaran 2026 (18-24 Mar) | ✅ | 100% UKO saldo tabungannya turun selama libur |
 | Komponen laba-rugi akumulatif & reset ke 0 tiap 1 Januari | ✅ | 7/7 file |
 | UKO baru bernilai 0 sebelum tanggal buka | ✅ | 4 UKO dibuka di tengah periode |
-| Fat tail: excess kurtosis return harian > 0 untuk semua produk | ✅ | min 2.07 |
-| Volatility clustering: autokorelasi abs(return) positif | ✅ | min 0.016 |
+| Rasio yang tidak berlaku = NaN (COC Kantor Kas, COF Regional Office, sebelum kantor dibuka), tidak ada 0 | ✅ | COC Kantor Kas: NaN, COF Regional Office: NaN, semua rasio sebelum kantor dibuka: NaN; nilai 0: 0 |
+| Rasio awal tahun wajar: median 10 hari pertama Januari dalam 10% dari median Februari | ✅ | lihat tabel rasio awal tahun |
+| Semua rasio harian dalam batas wajar (termasuk skenario stres) | ✅ | COF (%) 1.5%..4.2%, COC (%) -2.1%..11.9%, CIR (%) 25.2%..122.8%, BOPO (%) 36.2%..169.4% |
+| Fat tail: excess kurtosis return harian > 0 untuk semua produk | ✅ | min 1.97 |
+| Volatility clustering tiap produk (termasuk korporasi): median ACF abs(return) >= 0.05 dan >= 80% seri signifikan uji Ljung-Box (5%) | ✅ | ACF min 0.088, seri signifikan min 96% |
 | Lognormal: saldo menceng kanan, log-saldo jauh lebih simetris | ✅ | lihat tabel distribusi |
-| Korelasi: satu UKO > satu KC > satu area > satu region > antar region | ✅ | 0.323 > 0.274 > 0.213 > 0.167 > 0.141 |
-| Suku bunga: bunga deposito mengikuti BI-Rate (lag 60 hari) & porsi deposito naik setelah kenaikan BI-Rate | ✅ | korelasi=0.96, porsi deposito 34.6% -> 36.9% |
-| Acuan resmi - NPL gross UKO sehat dalam 1.5%-3.5% | ✅ | median 2.23% |
-| Acuan resmi - Kol-2 (special mention) UKO sehat dalam 3.0%-6.5% | ✅ | median 4.48% |
-| Acuan resmi - BOPO UKO sehat dalam 65.0%-85.0% | ✅ | median 73.19% |
-| Acuan resmi - Cost of fund UKO sehat dalam 2.0%-3.5% | ✅ | median 2.10% |
-| Acuan resmi - Cost of credit UKO sehat dalam 2.0%-3.5% | ✅ | median 2.93% |
-| Acuan resmi - Cost to income ratio UKO sehat dalam 35.0%-55.0% | ✅ | median 47.54% |
-| UKO kredit memburuk melewati batas NPL 5% (POJK 15/2017, pengawasan intensif) | ✅ | median NPL akhir 6.28% |
+| Korelasi: satu UKO > satu KC > satu area > satu region > antar region | ✅ | 0.394 > 0.284 > 0.217 > 0.161 > 0.130 |
+| Suku bunga: bunga deposito mengikuti BI-Rate (lag 60 hari) & porsi deposito naik setelah kenaikan BI-Rate | ✅ | korelasi=0.96, porsi deposito 34.0% -> 36.6% |
+| Acuan resmi - NPL gross UKO sehat dalam 1.5%-3.5% | ✅ | median 2.37% |
+| Acuan resmi - Kol-2 (special mention) UKO sehat dalam 3.0%-6.5% | ✅ | median 4.49% |
+| Acuan resmi - BOPO UKO sehat dalam 65.0%-85.0% | ✅ | median 75.88% |
+| Acuan resmi - Cost of fund UKO sehat dalam 2.0%-3.5% | ✅ | median 2.07% |
+| Acuan resmi - Cost of credit UKO sehat dalam 2.0%-3.5% | ✅ | median 3.02% |
+| Acuan resmi - Cost to income ratio UKO sehat dalam 35.0%-55.0% | ✅ | median 48.02% |
+| UKO kredit memburuk: NPL gross naik melewati 5% (ambang stres internal dataset, > 2x median UKO sehat; bukan ambang regulasi) | ✅ | median NPL gross akhir 6.04% vs sehat 2.37% |
 | Skenario terpisah jelas (bahan clustering) | ✅ | lihat tabel skenario |
 
 ## Rasio UKO sehat vs acuan resmi
 
-Median UKO berskenario `sehat` pada posisi akhir data, dibandingkan dengan batas regulasi BI/OJK dan angka BRI FY2025 (konsolidasi). COF UKO wajar sedikit di bawah angka BRI karena BRI juga menanggung pendanaan wholesale yang lebih mahal. Rasio kredit hanya dihitung untuk UKO yang punya kredit.
+Median UKO berskenario `sehat` pada posisi akhir data, dibandingkan dengan angka BRI FY2025 (konsolidasi) dan kerangka regulasi yang berlaku (POJK 4/2016 & SEOJK 14/2017; POJK 15/2017 sudah dicabut oleh POJK 5/2024). COF UKO wajar sedikit di bawah angka BRI karena BRI juga menanggung pendanaan wholesale yang lebih mahal. Rasio kredit hanya dihitung untuk UKO yang punya kredit.
 
 | Rasio | Median UKO sehat | Rentang sehat dipakai | Acuan | Sumber | Sesuai |
 | --- | --- | --- | --- | --- | --- |
-| NPL gross | 2.23% | 1.5% - 3.5% | SE BI 6/23/DPNP: <= 2% peringkat 1, 2-3% peringkat 2; POJK 15/2017: NPL neto > 5% = pengawasan intensif. BRI FY2025 3,07-3,29%; industri Des 2025 2,05% | SE BI No. 6/23/DPNP (2004); POJK No. 15/POJK.03/2017; BRI Annual Report 2025; OJK (Des 2025) | ✅ |
-| Kol-2 (special mention) | 4.48% | 3.0% - 6.5% | Tidak ada batas regulasi; BRI SML 1H25 5,15%, loan at risk 10-11% | BRI 1H25 results; panduan manajemen BRI 2025 | ✅ |
-| BOPO | 73.19% | 65.0% - 85.0% | SE BI 6/23/DPNP: <= 94% peringkat 1, > 97% peringkat 5; > 100% beban melebihi pendapatan. BRI FY2025 71,50% | SE BI No. 6/23/DPNP (2004); BRI Annual Report 2025 | ✅ |
-| Cost of fund | 2.10% | 2.0% - 3.5% | Tidak ada batas regulasi; BRI FY2025 2,87% | BRI Annual Report 2025 | ✅ |
-| Cost of credit | 2.93% | 2.0% - 3.5% | Tidak ada batas regulasi; BRI 9M25 3,3%, panduan 2026 2,9-3,2% | BRI 9M25 results; BRI Q4 2025 earnings call | ✅ |
-| Cost to income ratio | 47.54% | 35.0% - 55.0% | Tidak ada batas regulasi; BRI FY2025 38,92% (definisi BRI: opex / total pendapatan operasional). Definisi proyek (opex / NII, arahan mentor) memberi angka sedikit lebih tinggi | BRI Annual Report 2025 | ✅ |
+| NPL gross | 2.37% | 1.5% - 3.5% | Penilaian kesehatan kini berbasis risiko tanpa batas angka (POJK 4/2016, SEOJK 14/2017); BRI FY2025 3,07-3,29%; industri Des 2025 2,05% | POJK No. 4/POJK.03/2016; SEOJK No. 14/SEOJK.03/2017; BRI Annual Report 2025; OJK (Des 2025) | ✅ |
+| Kol-2 (special mention) | 4.49% | 3.0% - 6.5% | Tidak ada batas regulasi; BRI SML 1H25 5,15%, loan at risk 10-11% | BRI 1H25 results; panduan manajemen BRI 2025 | ✅ |
+| BOPO | 75.88% | 65.0% - 85.0% | > 100% = beban melebihi pendapatan. Acuan pasar (matriks lama SE BI 6/23/DPNP, sudah dicabut): <= 94% peringkat 1. BRI FY2025 71,50% | BRI Annual Report 2025; POJK No. 4/POJK.03/2016 (BOPO sebagai parameter rentabilitas) | ✅ |
+| Cost of fund | 2.07% | 2.0% - 3.5% | Tidak ada batas regulasi; BRI FY2025 2,87% | BRI Annual Report 2025 | ✅ |
+| Cost of credit | 3.02% | 2.0% - 3.5% | Tidak ada batas regulasi; BRI 9M25 3,3%, panduan 2026 2,9-3,2% | BRI 9M25 results; BRI Q4 2025 earnings call | ✅ |
+| Cost to income ratio | 48.02% | 35.0% - 55.0% | Tidak ada batas regulasi; BRI FY2025 38,92% (definisi BRI: opex / total pendapatan operasional). Definisi proyek (opex / NII, arahan mentor) memberi angka sedikit lebih tinggi | BRI Annual Report 2025 | ✅ |
+
+## Rasio di awal tahun & rentang wajar
+
+Semua beban diakru harian (opex per hari kalender, biaya sekali-jalan diamortisasi 90 hari, CKPN dihitung ulang tiap akhir bulan lalu dibentuk bertahap 3 bulan), sehingga rasio YTD sudah stabil sejak awal Januari. Rasio yang tidak berlaku ditulis `NaN` dan tidak ikut dihitung di statistik. Batas wajar mencakup skenario stres (mis. BOPO > 100% pada `kredit_memburuk`, COC negatif saat CKPN di-release pada `pemulihan`).
+
+| Rasio | Tahun | Median 1-10 Jan | Median Feb | Min-maks Januari | Min-maks seluruh data | Batas wajar |
+| --- | --- | --- | --- | --- | --- | --- |
+| COF (%) | 2025 | 2.77% | 2.73% | 2.0% s.d. 4.2% | 1.5% s.d. 4.2% | 0% s.d. 6% |
+| COF (%) | 2026 | 2.07% | 2.04% | 1.5% s.d. 3.4% | 1.5% s.d. 4.2% | 0% s.d. 6% |
+| COC (%) | 2025 | 2.57% | 2.61% | 1.5% s.d. 8.5% | -2.1% s.d. 11.9% | -5% s.d. 15% |
+| COC (%) | 2026 | 3.28% | 3.34% | -1.4% s.d. 8.9% | -2.1% s.d. 11.9% | -5% s.d. 15% |
+| CIR (%) | 2025 | 46.61% | 47.82% | 30.3% s.d. 85.0% | 25.2% s.d. 122.8% | 0% s.d. 150% |
+| CIR (%) | 2026 | 53.69% | 53.51% | 25.2% s.d. 122.8% | 25.2% s.d. 122.8% | 0% s.d. 150% |
+| BOPO (%) | 2025 | 75.40% | 76.77% | 57.6% s.d. 144.5% | 36.2% s.d. 169.4% | 30% s.d. 180% |
+| BOPO (%) | 2026 | 81.63% | 81.98% | 41.7% s.d. 150.9% | 36.2% s.d. 169.4% | 30% s.d. 180% |
 
 ## Distribusi, fat tail & volatility clustering
 
-Return harian = perubahan log saldo pada hari kerja. Excess kurtosis > 0 berarti ekor lebih tebal dari distribusi normal; autokorelasi abs(return) > 0 berarti volatilitas mengelompok (GARCH). Saldo antar UKO menceng kanan sedangkan log-saldonya hampir simetris, ciri distribusi lognormal.
+Return harian = perubahan log saldo pada hari kerja. Excess kurtosis > 0 berarti ekor lebih tebal dari distribusi normal. Volatility clustering diuji dengan autokorelasi abs(return) dan uji Ljung-Box Q(10) per seri (kritis 18,31 pada 5%); jump ikut memicu periode volatil sehingga clustering dana korporasi tidak tertutup oleh jump. Saldo antar UKO menceng kanan sedangkan log-saldonya hampir simetris, ciri distribusi lognormal.
 
-| Produk | Excess kurtosis return harian (median) | ACF(1) return^2 (median) | ACF abs(return) lag 1-10 (median) | ACF(1) return (median) | Skew saldo | Skew log-saldo |
-| --- | --- | --- | --- | --- | --- | --- |
-| tabungan | 2.07 | 0.125 | 0.078 | 0.17 | 3.17 | 0.21 |
-| giro_retail | 13.84 | 0.018 | 0.06 | 0.065 | 3.33 | 0.03 |
-| giro_corp | 24.22 | -0.002 | 0.023 | 0.017 | 2.62 | -0.31 |
-| depo_retail | 11.46 | 0.034 | 0.083 | 0.032 | 2.89 | 0.0 |
-| depo_corp | 35.56 | -0.009 | 0.016 | -0.001 | 2.54 | -0.32 |
+| Produk | Excess kurtosis return harian (median) | ACF(1) return^2 (median) | ACF abs(return) lag 1-10 (median) | Seri signifikan Ljung-Box Q(10) abs(return) | ACF(1) return (median) | Skew saldo | Skew log-saldo |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| tabungan | 1.97 | 0.146 | 0.088 | 96% | 0.168 | 3.21 | 0.21 |
+| giro_retail | 10.45 | 0.076 | 0.132 | 97% | 0.061 | 3.42 | 0.05 |
+| giro_corp | 6.3 | 0.067 | 0.15 | 98% | 0.006 | 3.14 | -0.24 |
+| depo_retail | 6.87 | 0.096 | 0.143 | 97% | 0.033 | 2.92 | -0.01 |
+| depo_corp | 7.54 | 0.065 | 0.166 | 99% | -0.007 | 2.48 | -0.28 |
 
 ## Korelasi perubahan harian per tingkat hierarki
 
@@ -64,11 +82,11 @@ Rata-rata korelasi antar pasangan seri. Baris pertama membandingkan produk berbe
 
 | Tingkat | Rata-rata korelasi perubahan harian | Jumlah pasangan |
 | --- | --- | --- |
-| Antar produk dalam satu UKO | 0.323 | 1030 |
-| Satu KC (UKO berbeda) | 0.274 | 1720 |
-| Satu area (KC berbeda) | 0.213 | 1992 |
-| Satu region (area berbeda) | 0.167 | 11958 |
-| Antar region | 0.141 | 15950 |
+| Antar produk dalam satu UKO | 0.394 | 1030 |
+| Satu KC (UKO berbeda) | 0.284 | 1720 |
+| Satu area (KC berbeda) | 0.217 | 1992 |
+| Satu region (area berbeda) | 0.161 | 11958 |
+| Antar region | 0.13 | 15950 |
 
 ## Skenario suku bunga, porsi deposito & COF (akhir bulan)
 
@@ -76,28 +94,28 @@ Bunga produk mengikuti BI-Rate dengan jeda. Saat bunga naik, dana bergeser dari 
 
 | Bulan | BI-Rate | Bunga deposito retail | Porsi deposito di DPK | COF median UKO (YTD) |
 | --- | --- | --- | --- | --- |
-| 2025-01 | 0.0575 | 0.0495 | 0.4075 | 0.0273 |
-| 2025-02 | 0.0575 | 0.049 | 0.4073 | 0.0272 |
-| 2025-03 | 0.0575 | 0.0485 | 0.4071 | 0.027 |
-| 2025-04 | 0.0575 | 0.0483 | 0.3999 | 0.027 |
-| 2025-05 | 0.055 | 0.0478 | 0.3962 | 0.0269 |
-| 2025-06 | 0.055 | 0.0471 | 0.3941 | 0.0267 |
-| 2025-07 | 0.0525 | 0.0461 | 0.3882 | 0.0265 |
-| 2025-08 | 0.05 | 0.0448 | 0.3825 | 0.0263 |
-| 2025-09 | 0.0475 | 0.0432 | 0.3815 | 0.0261 |
-| 2025-10 | 0.0475 | 0.0418 | 0.3716 | 0.0258 |
-| 2025-11 | 0.0475 | 0.0409 | 0.366 | 0.0254 |
-| 2025-12 | 0.0475 | 0.0403 | 0.3611 | 0.0251 |
-| 2026-01 | 0.0475 | 0.04 | 0.353 | 0.0209 |
-| 2026-02 | 0.0475 | 0.0398 | 0.349 | 0.0209 |
-| 2026-03 | 0.0475 | 0.0396 | 0.3536 | 0.0208 |
-| 2026-04 | 0.0475 | 0.0395 | 0.3437 | 0.0208 |
-| 2026-05 | 0.0525 | 0.0401 | 0.3458 | 0.0208 |
-| 2026-06 | 0.0575 | 0.0424 | 0.3466 | 0.021 |
-| 2026-07 | 0.0575 | 0.0445 | 0.3503 | 0.0212 |
-| 2026-08 | 0.0575 | 0.0458 | 0.353 | 0.0216 |
-| 2026-09 | 0.0575 | 0.0465 | 0.3624 | 0.0219 |
-| 2026-10 | 0.0575 | 0.0471 | 0.3685 | 0.0221 |
+| 2025-01 | 0.0575 | 0.0495 | 0.4048 | 0.0274 |
+| 2025-02 | 0.0575 | 0.049 | 0.4033 | 0.0273 |
+| 2025-03 | 0.0575 | 0.0485 | 0.4053 | 0.0272 |
+| 2025-04 | 0.0575 | 0.0483 | 0.3956 | 0.0271 |
+| 2025-05 | 0.055 | 0.0478 | 0.3913 | 0.027 |
+| 2025-06 | 0.055 | 0.0471 | 0.3892 | 0.0267 |
+| 2025-07 | 0.0525 | 0.0461 | 0.3866 | 0.0265 |
+| 2025-08 | 0.05 | 0.0448 | 0.3802 | 0.0263 |
+| 2025-09 | 0.0475 | 0.0432 | 0.3807 | 0.026 |
+| 2025-10 | 0.0475 | 0.0418 | 0.3666 | 0.0256 |
+| 2025-11 | 0.0475 | 0.0409 | 0.359 | 0.0253 |
+| 2025-12 | 0.0475 | 0.0403 | 0.3532 | 0.0249 |
+| 2026-01 | 0.0475 | 0.04 | 0.3458 | 0.0206 |
+| 2026-02 | 0.0475 | 0.0398 | 0.3433 | 0.0203 |
+| 2026-03 | 0.0475 | 0.0396 | 0.3492 | 0.0202 |
+| 2026-04 | 0.0475 | 0.0395 | 0.337 | 0.0202 |
+| 2026-05 | 0.0525 | 0.0401 | 0.3392 | 0.0202 |
+| 2026-06 | 0.0575 | 0.0424 | 0.3394 | 0.0205 |
+| 2026-07 | 0.0575 | 0.0445 | 0.3455 | 0.0208 |
+| 2026-08 | 0.0575 | 0.0458 | 0.3473 | 0.0213 |
+| 2026-09 | 0.0575 | 0.0465 | 0.3572 | 0.0215 |
+| 2026-10 | 0.0575 | 0.0471 | 0.3657 | 0.0218 |
 
 ## Profil per skenario (median, posisi akhir data)
 
@@ -105,11 +123,11 @@ Skenario adalah ground truth (`meta/uko_profile.csv`) untuk mengevaluasi hasil c
 
 | SKENARIO | Jumlah UKO | BOPO (%) | CIR (%) | COC (%) | COF (%) | NPL | KOL2 | Pertumbuhan DPK 10 bln terakhir |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| dana_mahal | 13 | 0.7876 | 0.5206 | 0.0291 | 0.0311 | 0.0235 | 0.0403 | 0.0674 |
-| dpk_menurun | 19 | 0.778 | 0.497 | 0.0326 | 0.0224 | 0.0266 | 0.0518 | -0.1223 |
-| korporat_volatil | 5 | 0.8113 | 0.4427 | 0.0323 | 0.0226 | 0.0269 | 0.0459 | 0.039 |
-| kredit_memburuk | 11 | 1.0486 | 0.5412 | 0.0742 | 0.0234 | 0.0628 | 0.0991 | 0.0818 |
-| pemulihan | 16 | 0.84 | 0.5405 | 0.036 | 0.0215 | 0.0365 | 0.0542 | 0.0304 |
-| sehat | 43 | 0.7319 | 0.4754 | 0.0293 | 0.021 | 0.0223 | 0.0448 | 0.0488 |
-| tidak_efisien | 14 | 0.8891 | 0.8239 | 0.0336 | 0.0201 | 0.0297 | 0.0411 | 0.0543 |
-| tumbuh_agresif | 9 | 0.8512 | 0.3753 | 0.0504 | 0.0204 | 0.033 | 0.0609 | 0.1196 |
+| dana_mahal | 13 | 0.7852 | 0.5301 | 0.03 | 0.0313 | 0.0221 | 0.0437 | 0.0753 |
+| dpk_menurun | 19 | 0.791 | 0.5094 | 0.0316 | 0.0223 | 0.0261 | 0.0492 | -0.0995 |
+| korporat_volatil | 5 | 0.8143 | 0.4542 | 0.0303 | 0.0216 | 0.0287 | 0.0506 | 0.0369 |
+| kredit_memburuk | 11 | 1.1609 | 0.5426 | 0.0746 | 0.0236 | 0.0604 | 0.0892 | 0.0958 |
+| pemulihan | 16 | 0.8181 | 0.5468 | 0.025 | 0.0213 | 0.0344 | 0.0522 | 0.0224 |
+| sehat | 43 | 0.7588 | 0.4802 | 0.0302 | 0.0207 | 0.0237 | 0.0449 | 0.0411 |
+| tidak_efisien | 14 | 0.899 | 0.8315 | 0.0309 | 0.0204 | 0.0296 | 0.0406 | 0.0615 |
+| tumbuh_agresif | 9 | 0.8144 | 0.3682 | 0.0518 | 0.0202 | 0.0343 | 0.0605 | 0.1113 |

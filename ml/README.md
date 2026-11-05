@@ -29,6 +29,9 @@ If you change the generator, regenerate, validate and commit the CSVs and the re
 
 All tables are wide format: metadata columns, then one column per calendar day **2025-01-01 – 2026-10-31**
 (669 days). Monetary values are whole Rupiah; ratios and rates are decimal fractions (`0.0153` = 1.53%).
+A ratio that does not apply is written as `NaN` (never 0): COC of a Kantor Kas (no loans), COF of a Regional
+Office (no deposits), CIR when NII <= 0, BOPO when operating income <= 0, and every ratio before an office opens.
+`pd.read_csv` reads `NaN` as missing, so it is skipped by `mean()` / `median()`.
 
 | Folder | Files | Content |
 | ------ | ----- | ------- |
@@ -63,21 +66,25 @@ Metadata columns: `Kode uker, NAMA_UKER, TIPE KANTOR, Kode Cabang, NAMA_CABANG, 
 | COF | `beban_bunga × 365/hari / rata-rata DPK` | lower |
 | COC | `beban_ckpn × 365/hari / rata-rata total kredit` | lower |
 | CIR | `beban_nonbunga / (pendapatan_bunga − beban_bunga)` | lower |
-| BOPO | `beban_operasional / pendapatan_operasional` (healthy 70–90%, > 100% = danger) | lower |
+| BOPO | `beban_operasional / pendapatan_operasional` (> 100% = expenses exceed income) | lower |
 
-Healthy UKO are calibrated against official thresholds and BRI's published FY2025 figures
+Healthy UKO are calibrated against BRI's published FY2025 figures and the regulatory framework
 (`scripts/datagen/benchmarks.py`, checked in `reports/dataset_validation.md`):
 
-| Ratio | Official threshold / benchmark | Healthy range used |
-| ----- | ------------------------------ | ------------------ |
-| NPL gross | SE BI 6/23/DPNP ≤ 2% rank 1, 2–3% rank 2; POJK 15/2017 NPL net > 5% = intensive supervision; BRI 3.07–3.29%, industry 2.05% | 1.5–3.5% |
+| Ratio | Regulation / benchmark | Healthy range used |
+| ----- | ---------------------- | ------------------ |
+| NPL gross | rated by supervisory judgement, no numeric cut-off (POJK 4/POJK.03/2016, SEOJK 14/SEOJK.03/2017); BRI 3.07–3.29%, industry 2.05% | 1.5–3.5% |
 | Kol-2 | no regulatory limit; BRI SML 5.15% (1H25) | 3.0–6.5% |
-| BOPO | SE BI 6/23/DPNP ≤ 94% rank 1, > 97% rank 5; BRI 71.50% | 65–85% |
+| BOPO | > 100% = expenses exceed income; customary market cut-off ≤ 94% (old SE BI 6/23/DPNP matrix, revoked); BRI 71.50% | 65–85% |
 | COF | no regulatory limit; BRI 2.87% | 2.0–3.5% |
 | COC | no regulatory limit; BRI 9M25 3.3%, 2026 guidance 2.9–3.2% | 2.0–3.5% |
 | CIR | no regulatory limit; BRI 38.92% (opex / operating income) | 35–55% |
 
-The `kredit_memburuk` scenario deliberately ends above the 5% NPL supervision threshold.
+Regulatory status: SE BI 6/23/DPNP (2004) is no longer in force (replaced in 2011 and, since OJK took over,
+by POJK 4/POJK.03/2016 + SEOJK 14/SEOJK.03/2017). The former "NPL net > 5% = intensive supervision" rule of
+POJK 15/POJK.03/2017 was revoked by POJK 5 Tahun 2024 (Pasal 139), which no longer uses a fixed NPL trigger.
+The `kredit_memburuk` scenario therefore uses an internal stress level: NPL gross ends above 5% and above twice
+the healthy median. It is labelled as a dataset convention, not a regulatory threshold.
 
 `beban_operasional = beban_bunga + beban_nonbunga + beban_ckpn`; `pendapatan_operasional = pendapatan_bunga +
 fee_based_income`. `pendapatan_bunga` includes net funds transfer pricing (FTP) on the gap between DPK and loans,
@@ -89,7 +96,10 @@ first, then compute the ratio**; don't average office ratios.
 - **Accumulating, lognormal balances:** `saldo(t) = saldo(t-1) × exp(r_t)` (geometric Brownian motion) on business
   days only. Office sizes are lognormal.
 - **Volatility clustering & fat tails:** `r_t` uses GARCH(1,1) volatility and standardized Student-t shocks, plus
-  compound-Poisson jumps (large for corporate funds, small for retail). Corporate balances mean-revert to trend.
+  compound-Poisson jumps (large for corporate funds, small for retail). A jump feeds back into the GARCH variance
+  and a high variance makes the next jump more likely, so large moves cluster instead of hiding the clustering.
+  Validated with the autocorrelation of abs(return) and a Ljung-Box test per series. Corporate balances
+  mean-revert to trend.
 - **Hierarchical correlation:** shocks mix national, region, area, KC, office and series factors, so daily changes
   correlate most within one UKO, then KC, area, region, and least across regions.
 - **Calendar:** weekends, national holidays and cuti bersama 2025–2026 (SKB 3 Menteri). On closed days retail
@@ -102,8 +112,12 @@ first, then compute the ratio**; don't average office ratios.
   Product rates follow with a lag; rate hikes shift funds from CASA to deposito, raising COF.
 - **Interest credited to balances:** accrued daily, credited net of 20% tax — tabungan & giro at month end,
   deposito on each office's monthly placement date.
-- **Credit quality:** Kol-2 / NPL ratios follow mean-reverting logit processes around scenario paths (smooth
-  S-curves at random dates); NPL lags Kol-2. CKPN = change in stage-based allowance + provisions for new defaults.
+- **Credit quality:** Kol-2 / NPL ratios = scenario path (smooth S-curves at random dates) plus a slow,
+  mean-reverting logit deviation; NPL lags Kol-2. CKPN = provisions for new defaults + the change in the
+  stage-based allowance, re-estimated at each month end and built up evenly over the next 3 months.
+- **Daily accrual (no posting spikes):** non-interest opex accrues every calendar day (fixed costs evenly, variable
+  costs with noise), one-off costs are amortised over 90 days, interest and CKPN accrue daily. YTD ratios are
+  therefore stable from the first days of January.
 - **Different case per UKO:** each office gets a scenario (`sehat`, `tumbuh_agresif`, `dana_mahal`,
   `kredit_memburuk`, `pemulihan`, `korporat_volatil`, `tidak_efisien`, `dpk_menurun`) plus its own random
   parameters; every area mixes at least 4 scenarios. Opex is set so CIR starts near the scenario target

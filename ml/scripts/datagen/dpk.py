@@ -20,7 +20,7 @@ from .products import CASA_PRODUCTS, DEPOSITO_PRODUCTS, DPK_PRODUCTS, product_in
 from .rates import RateScenario, smooth_toward
 from .scenarios import OfficeProfiles
 from .seasonality import dpk_seasonality
-from .shocks import annual_to_daily_vol, garch_returns, hierarchical_shocks, poisson_jumps
+from .shocks import JumpDraws, annual_to_daily_vol, draw_jumps, garch_returns, hierarchical_shocks
 
 ANNUAL_VOL = {"tabungan": 0.06, "giro_retail": 0.12, "giro_corp": 0.40, "depo_retail": 0.07, "depo_corp": 0.30}
 # Corporate balances revert towards their trend after large moves (half-life ~25-35 business days).
@@ -61,6 +61,19 @@ def customer_rates(rates: RateScenario, premium: np.ndarray) -> np.ndarray:
     return np.maximum(base[None, :, :] + premium[:, :, None], 0.0)
 
 
+def _jump_draws(rng: np.random.Generator, intensity: np.ndarray, n_days: int) -> JumpDraws:
+    """(N, P, T) jump draws with product-specific size distributions."""
+    per_product = [
+        draw_jumps(rng, intensity[:, p : p + 1], n_days, JUMP_DOWN_SHARE, *JUMP_SIZES[product])
+        for p, product in enumerate(DPK_PRODUCTS)
+    ]
+    return JumpDraws(
+        annual_intensity=intensity,
+        uniform=np.concatenate([d.uniform for d in per_product], axis=1),
+        size=np.concatenate([d.size for d in per_product], axis=1),
+    )
+
+
 def simulate_dpk(
     rng: np.random.Generator,
     groups: OfficeGroups,
@@ -74,12 +87,7 @@ def simulate_dpk(
 
     daily_vol = annual_to_daily_vol(_per_product(ANNUAL_VOL))[None, :] * profiles.dpk_vol_mult
     shocks = hierarchical_shocks(rng, groups, n_products, n_days)
-    diffusion = garch_returns(shocks, daily_vol, activity)
-    jumps = np.zeros((n, n_products, n_days))
-    for p, product in enumerate(DPK_PRODUCTS):
-        down, up = JUMP_SIZES[product]
-        intensity = profiles.dpk_jump_intensity[:, p : p + 1]
-        jumps[:, p : p + 1] = poisson_jumps(rng, intensity, activity[p], JUMP_DOWN_SHARE, down, up)
+    diffusion = garch_returns(shocks, daily_vol, activity, _jump_draws(rng, profiles.dpk_jump_intensity, n_days))
     # Calendar effects are shared, but their strength differs per office (customer base, local economy).
     dispersion = rng.lognormal(0.0, SEASONAL_DISPERSION, (n, n_products, 1))
     seasonal = dpk_seasonality(calendar, activity)[None, :, :] * dispersion
@@ -111,7 +119,7 @@ def simulate_dpk(
         weight = activity[:, t][None, :]  # (1, P): share of a business day's activity
         if weight.any():
             mu = drift[:, :, t] / cfg.BUSINESS_DAYS_PER_YEAR * weight
-            step = mu - 0.5 * daily_vol**2 * weight + diffusion[:, :, t] + jumps[:, :, t] + seasonal[:, :, t]
+            step = mu - 0.5 * daily_vol**2 * weight + diffusion[:, :, t] + seasonal[:, :, t]
             step += profiles.dpk_event_returns[:, :, t] - kappa * weight * (log_balance - log_trend)
             moving = alive & (weight > 0)
             log_balance = np.where(moving, log_balance + step, log_balance)

@@ -11,6 +11,12 @@ Pendapatan bunga includes net funds-transfer-pricing (FTP): offices with surplus
 earn FTP on the surplus, offices lending more than they collect pay it. This is what gives deposit-only
 offices (Kantor Kas) a meaningful NII.
 Aggregate ratios (KC konsol / area / region) must be computed from summed components, not averaged ratios.
+
+Every expense is accrued daily (accrual basis), so the ratios are meaningful from the first days of January:
+non-interest opex accrues every calendar day, one-off costs are amortised over a few months and the CKPN
+charge follows a gradually booked allowance (see loan.py). A ratio that does not apply is NaN, never 0: COC
+without loans, COF without deposits, CIR when NII <= 0, BOPO when operating income <= 0, and every ratio
+before the office opens.
 """
 
 from __future__ import annotations
@@ -28,9 +34,11 @@ from .scenarios import OfficeProfiles
 
 FBI_RATE = {"dpk": 0.0020, "loan": 0.0030}  # annual fee income per Rupiah of balance
 FBI_NOISE = 0.30
-PAYROLL_SHARE = 0.60  # share of non-interest opex paid as a monthly payroll lump
-OPEX_NOISE = 0.30
+FIXED_COST_SHARE = 0.60  # salaries, rent, depreciation: accrued evenly every calendar day
+OPEX_NOISE = 0.30  # day-to-day noise of the variable part (transactions, utilities, marketing)
 LUMPY_OPEX = (2.0, 0.03)  # (events per year, size as share of annual budget): renovations, IT, campaigns
+LUMPY_AMORTISATION_DAYS = 90  # one-off costs are amortised, not expensed in a single day
+MIN_DENOMINATOR = 1.0  # Rupiah; a smaller (or negative) denominator makes the ratio NaN
 BUDGET_WINDOW_DAYS = 60
 NEW_OFFICE_COST_MULT = 1.5
 
@@ -70,18 +78,18 @@ def ytd_open_days(open_day: np.ndarray, calendar: BankCalendar) -> np.ndarray:
 
 
 def safe_ratio(numerator: np.ndarray, denominator: np.ndarray) -> np.ndarray:
-    return np.divide(numerator, denominator, out=np.zeros_like(numerator), where=np.abs(denominator) > 1.0)
+    """numerator / denominator; NaN where the denominator is not a meaningful positive amount."""
+    numerator, denominator = np.broadcast_arrays(np.asarray(numerator, float), np.asarray(denominator, float))
+    out = np.full(numerator.shape, np.nan)
+    return np.divide(numerator, denominator, out=out, where=denominator > MIN_DENOMINATOR)
 
 
-def _payroll_day_mask(calendar: BankCalendar) -> np.ndarray:
-    """Business day on or before the 25th of each month (salary date)."""
-    mask = np.zeros(calendar.n_days, dtype=bool)
-    day = calendar.dates.day.to_numpy()
-    for key in np.unique(calendar.month_key):
-        candidates = np.flatnonzero((calendar.month_key == key) & calendar.business & (day <= 25))
-        if len(candidates):
-            mask[candidates[-1]] = True
-    return mask
+def amortise(amounts: np.ndarray, days: int) -> np.ndarray:
+    """Spreads each amount of `amounts` (N, T) evenly over `days` calendar days starting on its own day."""
+    running = np.cumsum(amounts / days, axis=1)
+    flow = running.copy()
+    flow[:, days:] -= running[:, :-days]
+    return flow
 
 
 def simulate_finance(
@@ -115,20 +123,19 @@ def simulate_finance(
     years = np.arange(n_days) / cfg.DAYS_PER_YEAR
     annual_cost = budget[:, None] * np.exp(profiles.opex_growth[:, None] * years[None, :])
 
-    payroll_days = _payroll_day_mask(calendar)
-    payroll = annual_cost * PAYROLL_SHARE / 12.0 * payroll_days[None, :]
-    running = annual_cost * (1 - PAYROLL_SHARE) / cfg.BUSINESS_DAYS_PER_YEAR * business[None, :]
-    running *= rng.lognormal(-0.5 * OPEX_NOISE**2, OPEX_NOISE, (n, n_days))
+    daily_cost = annual_cost / cfg.DAYS_PER_YEAR
+    fixed = daily_cost * FIXED_COST_SHARE
+    variable = daily_cost * (1 - FIXED_COST_SHARE) * rng.lognormal(-0.5 * OPEX_NOISE**2, OPEX_NOISE, (n, n_days))
     rate, size = LUMPY_OPEX
     lumps = (rng.random((n, n_days)) < rate / cfg.BUSINESS_DAYS_PER_YEAR) & business[None, :]
-    lumpy = lumps * annual_cost * size * rng.lognormal(0.0, 0.5, (n, n_days))
+    lumpy = amortise(lumps * annual_cost * size * rng.lognormal(0.0, 0.5, (n, n_days)), LUMPY_AMORTISATION_DAYS)
     alive = np.arange(n_days)[None, :] >= profiles.open_day[:, None]
 
     return FinanceResult(
         beban_bunga=dpk.interest_expense,
         pendapatan_bunga=pendapatan_bunga * alive,
         beban_ckpn=loans.ckpn_expense * alive,
-        beban_nonbunga=(payroll + running + lumpy) * alive,
+        beban_nonbunga=(fixed + variable + lumpy) * alive,
         fee_income=fee_income * alive,
     )
 
@@ -153,13 +160,18 @@ def financial_ratios(
     open_day: np.ndarray,
     calendar: BankCalendar,
 ) -> dict[str, np.ndarray]:
-    """COF, COC, CIR, BOPO as decimal fractions (N, T). Averages and annualisation use open days only."""
+    """COF, COC, CIR, BOPO as decimal fractions (N, T); NaN where the ratio does not apply.
+
+    Averages and annualisation use open days only.
+    """
     days_open = ytd_open_days(open_day, calendar)
     annualise = cfg.DAYS_PER_YEAR / days_open
     nii = ytd["pendapatan_bunga"] - ytd["beban_bunga"]
-    return {
+    ratios = {
         "COF (%)": safe_ratio(ytd["beban_bunga"] * annualise, ytd_cumsum(dpk_total, calendar) / days_open),
         "COC (%)": safe_ratio(ytd["beban_ckpn"] * annualise, ytd_cumsum(loan_total, calendar) / days_open),
         "CIR (%)": safe_ratio(ytd["beban_nonbunga"], nii),
         "BOPO (%)": safe_ratio(ytd["beban_operasional"], ytd["pendapatan_operasional"]),
     }
+    is_open = np.arange(calendar.n_days)[None, :] >= open_day[:, None]
+    return {name: np.where(is_open, values, np.nan) for name, values in ratios.items()}

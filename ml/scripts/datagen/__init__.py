@@ -45,16 +45,21 @@ def write_datasets(datasets: dict[str, pd.DataFrame], output_dir: Path) -> list[
     for relative_path, frame in datasets.items():
         path = output_dir / relative_path
         path.parent.mkdir(parents=True, exist_ok=True)
-        frame.to_csv(path, index=False, lineterminator=cfg.CSV_LINE_TERMINATOR)
+        frame.to_csv(path, index=False, lineterminator=cfg.CSV_LINE_TERMINATOR, na_rep=cfg.CSV_NA_REP)
         written.append(path)
     return written
 
 
 def read_datasets(data_dir: Path) -> dict[str, pd.DataFrame]:
-    """Every CSV under data_dir keyed by relative path (forward slashes), metadata columns kept as text."""
+    """Every CSV under data_dir keyed by relative path (forward slashes), metadata columns kept as text.
+
+    Only the literal `NaN` is read as missing, so text such as NAMA AREA "-" stays as is.
+    """
     text_cols = {col: str for col in cfg.META_COLS}
     return {
-        path.relative_to(data_dir).as_posix(): pd.read_csv(path, dtype=text_cols, keep_default_na=False)
+        path.relative_to(data_dir).as_posix(): pd.read_csv(
+            path, dtype=text_cols, keep_default_na=False, na_values=[cfg.CSV_NA_REP]
+        )
         for path in sorted(data_dir.rglob("*.csv"))
     }
 

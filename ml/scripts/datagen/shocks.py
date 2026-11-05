@@ -1,8 +1,9 @@
 """Stochastic building blocks: hierarchical fat-tailed shocks, GARCH(1,1) volatility and jumps.
 
-Daily log-returns are built as   eps = sigma_t * z_t   (+ jumps), where
+Daily log-returns are built as   r_t = sigma_t * z_t + J_t, where
   z_t      ~ standardized Student-t, mixed from nested factors (national > region > area > KC > office > series),
-  sigma_t  follows GARCH(1,1), giving volatility clustering.
+  sigma_t  follows GARCH(1,1) and also reacts to jumps, giving volatility clustering,
+  J_t      compound-Poisson jumps whose probability rises with the current volatility (jumps cluster too).
 Shared factors make daily changes more correlated the closer two series are in the hierarchy.
 """
 
@@ -37,6 +38,18 @@ class FactorLoadings:
 class GarchParams:
     alpha: float = 0.12
     beta: float = 0.86
+    jump_alpha: float = 0.03  # variance reaction to a jump: a large withdrawal starts a volatile period
+    jump_excitation: float = 1.0  # jump probability scales with (variance / long-run variance) ** this
+    max_excitation: float = 4.0  # cap on that variance ratio
+
+
+@dataclass(frozen=True)
+class JumpDraws:
+    """Pre-drawn jump randomness (offices, series, days); whether a jump happens is decided inside GARCH."""
+
+    annual_intensity: np.ndarray  # (offices, series) jumps per year at long-run volatility
+    uniform: np.ndarray
+    size: np.ndarray
 
 
 T_DEGREES_OF_FREEDOM = 5
@@ -73,12 +86,19 @@ def hierarchical_shocks(
 
 
 def garch_returns(
-    shocks: np.ndarray, daily_vol: np.ndarray, activity: np.ndarray, params: GarchParams = GarchParams()
+    shocks: np.ndarray,
+    daily_vol: np.ndarray,
+    activity: np.ndarray,
+    jumps: JumpDraws | None = None,
+    params: GarchParams = GarchParams(),
 ) -> np.ndarray:
-    """GARCH(1,1) scaled returns. `daily_vol` (offices, series) is the long-run volatility of a business day.
+    """GARCH(1,1) scaled returns plus volatility-excited jumps. `daily_vol` (offices, series) is the long-run
+    volatility of a business day.
 
     `activity` is (days,) or (series, days): 1 on a full business day, 0 when nothing moves, in between for
-    partial activity (variance scales with activity). The variance only updates on days with activity.
+    partial activity (variance and jump probability scale with activity). The variance only updates on days
+    with activity. A jump feeds back into the variance, and a high variance makes the next jump more likely,
+    so large moves come in clusters instead of drowning the GARCH clustering.
     """
     activity = np.asarray(activity, dtype=float)
     long_run_var = daily_vol**2
@@ -89,31 +109,31 @@ def garch_returns(
     for t in np.flatnonzero(any_activity):
         weight = activity[..., t]
         eps = np.sqrt(variance) * shocks[..., t]
-        out[..., t] = eps * np.sqrt(weight)
-        variance = np.where(weight > 0, omega + params.alpha * eps**2 + params.beta * variance, variance)
+        jump = np.zeros_like(eps)
+        if jumps is not None:
+            excitation = np.minimum(variance / long_run_var, params.max_excitation) ** params.jump_excitation
+            probability = 1.0 - np.exp(-jumps.annual_intensity * excitation * weight / cfg.BUSINESS_DAYS_PER_YEAR)
+            jump = np.where(jumps.uniform[..., t] < probability, jumps.size[..., t], 0.0)
+        out[..., t] = eps * np.sqrt(weight) + jump
+        updated = omega + params.alpha * eps**2 + params.jump_alpha * jump**2 + params.beta * variance
+        variance = np.where(weight > 0, updated, variance)
     return out
 
 
-def poisson_jumps(
+def draw_jumps(
     rng: np.random.Generator,
     annual_intensity: np.ndarray,
-    activity: np.ndarray,
+    n_days: int,
     down_share: float,
     down: tuple[float, float],
     up: tuple[float, float],
-) -> np.ndarray:
-    """Compound-Poisson log jumps (offices, series, days): mostly withdrawals, sometimes large inflows.
-
-    `activity` (days,) scales the jump probability of each day (0 = no jumps).
-    """
-    activity = np.asarray(activity, dtype=float)
-    n_days = activity.shape[-1]
+) -> JumpDraws:
+    """Compound-Poisson jump randomness: mostly withdrawals, sometimes large inflows (normal log sizes)."""
     shape = annual_intensity.shape + (n_days,)
-    probability = 1.0 - np.exp(-annual_intensity[..., None] * activity / cfg.BUSINESS_DAYS_PER_YEAR)
-    happens = rng.random(shape) < probability
+    uniform = rng.random(shape)
     is_down = rng.random(shape) < down_share
     size = np.where(is_down, rng.normal(*down, size=shape), rng.normal(*up, size=shape))
-    return np.where(happens, size, 0.0)
+    return JumpDraws(annual_intensity=annual_intensity, uniform=uniform, size=size)
 
 
 def annual_to_daily_vol(annual_vol: np.ndarray) -> np.ndarray:

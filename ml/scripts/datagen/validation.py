@@ -14,7 +14,7 @@ import pandas as pd
 
 from . import config as cfg
 from .bank_calendar import BankCalendar
-from .benchmarks import BENCHMARKS, NPL_INTENSIVE_SUPERVISION
+from .benchmarks import BENCHMARKS, NPL_STRESS_LEVEL, RATIO_PLAUSIBLE_RANGE
 
 LEAF_TABLES = {
     "tabungan": "dpk/dpk_tabungan_harian.csv",
@@ -33,6 +33,14 @@ DPK_IDENTITIES = [
 ]
 LOAN_SEGMENTS = ["mikro", "small", "konsumer", "medium"]
 CORRELATION_LEVELS = ["same_office", "same_kc", "same_area", "same_region", "cross_region"]
+RATIO_NAMES = ["COF (%)", "COC (%)", "CIR (%)", "BOPO (%)"]
+# Volatility clustering must be clearly present, not merely positive.
+CLUSTERING_MIN_ACF = 0.05  # median mean-ACF of abs(return), lags 1-10
+CLUSTERING_LAGS = 10
+LJUNG_BOX_CRITICAL = 18.307  # chi-square(10) at 5%
+CLUSTERING_MIN_SIGNIFICANT = 0.80  # share of series whose Ljung-Box test on abs(return) rejects "no clustering"
+EARLY_YEAR_DAYS = 10
+EARLY_YEAR_TOLERANCE = 0.10  # median of the first days of January vs February, relative difference
 LEVEL_LABELS = {
     "same_office": "Antar produk dalam satu UKO",
     "same_kc": "Satu KC (UKO berbeda)",
@@ -88,6 +96,16 @@ def autocorr(x: np.ndarray, lag: int) -> float:
         return np.nan
     x = x - x.mean()
     return float((x[:-lag] * x[lag:]).sum() / (x * x).sum())
+
+
+def ljung_box(x: np.ndarray, lags: int = CLUSTERING_LAGS) -> float:
+    """Ljung-Box Q statistic for autocorrelation up to `lags` (chi-square with `lags` dof under no correlation)."""
+    x = x[np.isfinite(x)]
+    n = len(x)
+    if n <= lags + 10 or x.std() == 0:
+        return np.nan
+    acf = np.array([autocorr(x, lag) for lag in range(1, lags + 1)])
+    return float(n * (n + 2) * np.sum(acf**2 / (n - np.arange(1, lags + 1))))
 
 
 def skewness(x: np.ndarray) -> float:
@@ -194,7 +212,7 @@ def check_calendar(tables: dict[str, pd.DataFrame], calendar: BankCalendar, resu
 
 def distribution_stats(tables: dict[str, pd.DataFrame], calendar: BankCalendar, result: ValidationResult) -> None:
     dates = calendar.labels
-    rows, kurt_all = [], []
+    rows, kurt_all, significant_all = [], [], []
     for product, path in LEAF_TABLES.items():
         balance = values(tables[path], dates)
         returns = log_returns(balance, calendar.business)
@@ -202,7 +220,8 @@ def distribution_stats(tables: dict[str, pd.DataFrame], calendar: BankCalendar, 
         r = returns[keep]
         kurt = np.nanmedian([excess_kurtosis(x) for x in r])
         arch = np.nanmedian([autocorr(x**2, 1) for x in r])
-        arch_abs = np.nanmedian([np.nanmean([autocorr(np.abs(x), lag) for lag in range(1, 11)]) for x in r])
+        arch_abs = np.nanmedian([np.nanmean([autocorr(np.abs(x), lag) for lag in range(1, CLUSTERING_LAGS + 1)]) for x in r])
+        significant = np.mean([ljung_box(np.abs(x)) > LJUNG_BOX_CRITICAL for x in r])
         plain = np.nanmedian([autocorr(x, 1) for x in r])
         level = np.log(balance[keep][:, -1])
         rows.append({
@@ -210,23 +229,89 @@ def distribution_stats(tables: dict[str, pd.DataFrame], calendar: BankCalendar, 
             "Excess kurtosis return harian (median)": round(kurt, 2),
             "ACF(1) return^2 (median)": round(arch, 3),
             "ACF abs(return) lag 1-10 (median)": round(arch_abs, 3),
+            "Seri signifikan Ljung-Box Q(10) abs(return)": f"{significant:.0%}",
             "ACF(1) return (median)": round(plain, 3),
             "Skew saldo": round(skewness(balance[keep][:, -1]), 2),
             "Skew log-saldo": round(skewness(level), 2),
         })
         kurt_all.append(kurt)
+        significant_all.append(significant)
     table = pd.DataFrame(rows)
     result.sections["distribusi"] = table
     result.add("Fat tail: excess kurtosis return harian > 0 untuk semua produk", min(kurt_all) > 0, f"min {min(kurt_all):.2f}")
+    acf_min = table["ACF abs(return) lag 1-10 (median)"].min()
     result.add(
-        "Volatility clustering: autokorelasi abs(return) positif",
-        (table["ACF abs(return) lag 1-10 (median)"] > 0).all(),
-        f"min {table['ACF abs(return) lag 1-10 (median)'].min():.3f}",
+        f"Volatility clustering tiap produk (termasuk korporasi): median ACF abs(return) >= {CLUSTERING_MIN_ACF} "
+        f"dan >= {CLUSTERING_MIN_SIGNIFICANT:.0%} seri signifikan uji Ljung-Box (5%)",
+        acf_min >= CLUSTERING_MIN_ACF and min(significant_all) >= CLUSTERING_MIN_SIGNIFICANT,
+        f"ACF min {acf_min:.3f}, seri signifikan min {min(significant_all):.0%}",
     )
     result.add(
         "Lognormal: saldo menceng kanan, log-saldo jauh lebih simetris",
         (table["Skew saldo"] > table["Skew log-saldo"].abs()).all(),
         "lihat tabel distribusi",
+    )
+
+
+def ratio_rows(tables: dict[str, pd.DataFrame], name: str) -> pd.DataFrame:
+    ratio = tables["ratio/rasio_keuangan_harian.csv"]
+    return ratio[ratio["INDIKATOR_RASIO"] == name].reset_index(drop=True)
+
+
+def check_ratios(tables: dict[str, pd.DataFrame], calendar: BankCalendar, result: ValidationResult) -> None:
+    """Ratios that don't apply are NaN (never 0) and ratios are plausible from the first days of the year."""
+    dates = calendar.labels
+    profile = tables["meta/uko_profile.csv"].reset_index(drop=True)
+    open_idx = np.array([dates.index(d) for d in profile["TANGGAL_BUKA"]])
+    before_open = np.arange(len(dates))[None, :] < open_idx[:, None]
+    tipe = profile["TIPE KANTOR"].to_numpy()
+    values_of = {name: values(ratio_rows(tables, name), dates) for name in RATIO_NAMES}
+
+    nan_rules = {
+        "COC Kantor Kas": np.isnan(values_of["COC (%)"][tipe == cfg.KANTOR_KAS]).all(),
+        "COF Regional Office": np.isnan(values_of["COF (%)"][tipe == cfg.REGIONAL_OFFICE]).all(),
+        "semua rasio sebelum kantor dibuka": all(np.isnan(v[before_open]).all() for v in values_of.values()),
+    }
+    zeros = sum(int((v == 0).sum()) for v in values_of.values())
+    result.add(
+        "Rasio yang tidak berlaku = NaN (COC Kantor Kas, COF Regional Office, sebelum kantor dibuka), tidak ada 0",
+        all(nan_rules.values()) and zeros == 0,
+        ", ".join(f"{k}: {'NaN' if ok else 'ada angka'}" for k, ok in nan_rules.items()) + f"; nilai 0: {zeros}",
+    )
+
+    rows, plausible, stable = [], True, True
+    for name, v in values_of.items():
+        low, high = RATIO_PLAUSIBLE_RANGE[name]
+        lo, hi = np.nanmin(v), np.nanmax(v)
+        plausible &= low <= lo and hi <= high
+        for year in sorted({d[:4] for d in dates}):
+            jan = [i for i, d in enumerate(dates) if d.startswith(f"{year}-01")]
+            feb = [i for i, d in enumerate(dates) if d.startswith(f"{year}-02")]
+            if not jan or not feb:
+                continue
+            early, february = np.nanmedian(v[:, jan[:EARLY_YEAR_DAYS]]), np.nanmedian(v[:, feb])
+            gap = abs(early / february - 1)
+            stable &= gap <= EARLY_YEAR_TOLERANCE
+            rows.append({
+                "Rasio": name,
+                "Tahun": year,
+                f"Median 1-{EARLY_YEAR_DAYS} Jan": f"{early:.2%}",
+                "Median Feb": f"{february:.2%}",
+                "Min-maks Januari": f"{np.nanmin(v[:, jan]):.1%} s.d. {np.nanmax(v[:, jan]):.1%}",
+                "Min-maks seluruh data": f"{lo:.1%} s.d. {hi:.1%}",
+                "Batas wajar": f"{low:.0%} s.d. {high:.0%}",
+            })
+    result.sections["awal_tahun"] = pd.DataFrame(rows)
+    result.add(
+        f"Rasio awal tahun wajar: median {EARLY_YEAR_DAYS} hari pertama Januari dalam "
+        f"{EARLY_YEAR_TOLERANCE:.0%} dari median Februari",
+        stable,
+        "lihat tabel rasio awal tahun",
+    )
+    result.add(
+        "Semua rasio harian dalam batas wajar (termasuk skenario stres)",
+        plausible,
+        ", ".join(f"{n} {np.nanmin(v):.1%}..{np.nanmax(v):.1%}" for n, v in values_of.items()),
     )
 
 
@@ -305,19 +390,16 @@ def scenario_summary(tables: dict[str, pd.DataFrame], calendar: BankCalendar, re
     last = dates[-1]
     profile = tables["meta/uko_profile.csv"].set_index("Kode uker")
     ratio = tables["ratio/rasio_keuangan_harian.csv"]
-    wide = ratio.pivot_table(index="Kode uker", columns="INDIKATOR_RASIO", values=last)
+    wide = ratio.pivot_table(index="Kode uker", columns="INDIKATOR_RASIO", values=last, dropna=False)
     npl = tables["loan/loan_npl_total_harian.csv"].set_index("Kode uker")[last]
     kol2 = tables["loan/loan_kol2_total_harian.csv"].set_index("Kode uker")[last]
     os_ = tables["loan/loan_os_total_harian.csv"].set_index("Kode uker")[last]
     dpk = tables["dpk/dpk_dpk_iws_harian.csv"].set_index("Kode uker")[dates]
     growth = (dpk[last] / dpk[dates[364]] - 1).where(dpk[dates[364]] > 0)
     frame = wide.join(profile["SKENARIO"])
-    # Ratios only apply where their denominator exists: credit ratios need loans, COF needs deposits.
-    has_loans, has_dpk = os_ > 0, dpk[last] > 0
+    has_loans = os_ > 0  # COF / COC are already NaN in the CSV where they don't apply
     frame["NPL"] = (npl / os_).where(has_loans)
     frame["KOL2"] = (kol2 / os_).where(has_loans)
-    frame["COC (%)"] = frame["COC (%)"].where(has_loans)
-    frame["COF (%)"] = frame["COF (%)"].where(has_dpk)
     frame["Pertumbuhan DPK 10 bln terakhir"] = growth
     summary = frame.groupby("SKENARIO").median().round(4)
     summary.insert(0, "Jumlah UKO", frame.groupby("SKENARIO").size())
@@ -342,9 +424,10 @@ def scenario_summary(tables: dict[str, pd.DataFrame], calendar: BankCalendar, re
 
     stressed = summary.loc["kredit_memburuk", "NPL"]
     result.add(
-        "UKO kredit memburuk melewati batas NPL 5% (POJK 15/2017, pengawasan intensif)",
-        stressed > NPL_INTENSIVE_SUPERVISION,
-        f"median NPL akhir {stressed:.2%}",
+        f"UKO kredit memburuk: NPL gross naik melewati {NPL_STRESS_LEVEL:.0%} (ambang stres internal dataset, "
+        "> 2x median UKO sehat; bukan ambang regulasi)",
+        stressed > NPL_STRESS_LEVEL and stressed > 2 * healthy["NPL"],
+        f"median NPL gross akhir {stressed:.2%} vs sehat {healthy['NPL']:.2%}",
     )
     separated = (
         summary.loc["dana_mahal", "COF (%)"] > healthy["COF (%)"]
@@ -355,7 +438,10 @@ def scenario_summary(tables: dict[str, pd.DataFrame], calendar: BankCalendar, re
     result.add("Skenario terpisah jelas (bahan clustering)", separated, "lihat tabel skenario")
 
 
-VALIDATORS = (check_hierarchy, check_identities, check_calendar, distribution_stats, correlation_ladder, rate_linkage, scenario_summary)
+VALIDATORS = (
+    check_hierarchy, check_identities, check_calendar, check_ratios, distribution_stats, correlation_ladder, rate_linkage,
+    scenario_summary,
+)
 
 
 def validate(tables: dict[str, pd.DataFrame], calendar: BankCalendar) -> ValidationResult:

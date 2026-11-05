@@ -14,12 +14,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from datagen import generate_all, simulate  # noqa: E402
 from datagen import config as cfg  # noqa: E402
 from datagen.bank_calendar import build_calendar, spread_over_windows  # noqa: E402
-from datagen.finance import safe_ratio, ytd_cumsum  # noqa: E402
+from datagen.finance import amortise, safe_ratio, ytd_cumsum  # noqa: E402
 from datagen.hierarchy import build_hierarchy, office_groups  # noqa: E402
+from datagen.loan import monthly_allowance_charge  # noqa: E402
 from datagen.rates import bi_rate_path, smooth_toward  # noqa: E402
 from datagen.scenarios import SCENARIOS, logistic_path  # noqa: E402
-from datagen.shocks import FactorLoadings, garch_returns, hierarchical_shocks, standardized_t  # noqa: E402
-from datagen.validation import validate  # noqa: E402
+from datagen.shocks import (  # noqa: E402
+    FactorLoadings, JumpDraws, garch_returns, hierarchical_shocks, standardized_t,
+)
+from datagen.validation import ljung_box, validate  # noqa: E402
 
 
 class CalendarTest(unittest.TestCase):
@@ -79,6 +82,23 @@ class ShockTest(unittest.TestCase):
         self.assertGreater(out[0, 0, 2], 0.01)  # volatility stays elevated after the large shock
         self.assertGreater(out[0, 0, 2], out[0, 0, 3])  # ... and decays back
 
+    def test_jump_raises_volatility_and_next_jump_probability(self):
+        n_days = 3
+        shocks = np.ones((1, 1, n_days))
+        no_jump = JumpDraws(np.full((1, 1), 5.0), np.ones((1, 1, n_days)), np.full((1, 1, n_days), -0.2))
+        with_jump = JumpDraws(no_jump.annual_intensity, np.array([[[0.0, 1.0, 1.0]]]), no_jump.size)
+        base = garch_returns(shocks, np.full((1, 1), 0.01), np.ones(n_days), no_jump)
+        out = garch_returns(shocks, np.full((1, 1), 0.01), np.ones(n_days), with_jump)
+        self.assertLess(out[0, 0, 0], -0.15)  # the jump itself
+        self.assertGreater(out[0, 0, 1], 2 * base[0, 0, 1])  # a volatile period follows the jump
+
+    def test_ljung_box_detects_clustering(self):
+        rng = np.random.default_rng(0)
+        calm = np.abs(rng.normal(size=600))
+        clustered = np.abs(rng.normal(size=600) * np.repeat(rng.choice([0.5, 3.0], 30), 20))
+        self.assertLess(ljung_box(calm), 18.307)
+        self.assertGreater(ljung_box(clustered), 18.307)
+
 
 class FinanceTest(unittest.TestCase):
     def test_ytd_cumsum_resets_every_january(self):
@@ -87,8 +107,27 @@ class FinanceTest(unittest.TestCase):
         self.assertEqual(cumulative[calendar.labels.index("2025-12-31")], 365)
         self.assertEqual(cumulative[calendar.labels.index("2026-01-01")], 1)
 
-    def test_safe_ratio_handles_zero_denominator(self):
-        np.testing.assert_array_equal(safe_ratio(np.array([5.0, 6.0]), np.array([0.0, 3.0])), [0.0, 2.0])
+    def test_safe_ratio_is_nan_where_ratio_does_not_apply(self):
+        out = safe_ratio(np.array([5.0, 6.0, 1.0]), np.array([0.0, 3.0, -4.0]))
+        np.testing.assert_array_equal(out, [np.nan, 2.0, np.nan])
+
+    def test_amortise_spreads_cost_and_keeps_total(self):
+        amounts = np.zeros((1, 10))
+        amounts[0, 2] = 90.0
+        out = amortise(amounts, 3)
+        np.testing.assert_allclose(out[0], [0, 0, 30, 30, 30, 0, 0, 0, 0, 0])
+
+    def test_allowance_change_is_accrued_over_following_months(self):
+        calendar = build_calendar()
+        required = np.zeros((1, calendar.n_days))
+        feb_end = calendar.labels.index("2025-02-28")
+        required[0, feb_end:] = 90.0  # requirement steps up during February
+        charge = monthly_allowance_charge(required, np.array([0]), calendar)[0]
+        self.assertEqual(charge[: feb_end + 1].sum(), 0.0)  # nothing booked before the month-end run
+        self.assertAlmostEqual(charge.sum(), 90.0)
+        mar, may = calendar.labels.index("2025-03-15"), calendar.labels.index("2025-05-15")
+        self.assertAlmostEqual(charge[mar] * 31, 30.0)  # a third per month, evenly over its days
+        self.assertAlmostEqual(charge[may] * 31, 30.0)
 
 
 class ScenarioTest(unittest.TestCase):
@@ -116,6 +155,11 @@ class DatasetTest(unittest.TestCase):
         again = generate_all()
         for path in ("dpk/dpk_tabungan_harian.csv", "ratio/rasio_keuangan_harian.csv", "loan/loan_npl_total_harian.csv"):
             pd.testing.assert_frame_equal(self.tables[path], again[path])
+
+    def test_inapplicable_ratios_are_nan_in_csv(self):
+        ratio = self.tables["ratio/rasio_keuangan_harian.csv"]
+        kk_coc = ratio[(ratio["TIPE KANTOR"] == cfg.KANTOR_KAS) & (ratio["INDIKATOR_RASIO"] == "COC (%)")]
+        self.assertTrue(kk_coc.iloc[:, -1].isna().all())
 
     def test_all_validation_checks_pass(self):
         result = validate(self.tables, build_calendar())

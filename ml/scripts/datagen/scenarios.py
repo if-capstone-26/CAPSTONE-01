@@ -76,7 +76,7 @@ SCENARIOS = {
             deposito_tilt=1.9, deposit_premium=0.6, target_cir=0.48,
         ),
         Scenario(
-            # Ends above the 5% NPL level that puts a bank under intensive supervision (POJK 15/2017).
+            # Ends above the 5% NPL gross stress level (NPL_STRESS_LEVEL in benchmarks.py).
             "kredit_memburuk", "Kol-2 & NPL naik tajam, CKPN membengkak", LENDING,
             loan_drift=0.04, kol2=(0.045, 0.100), npl=(0.024, 0.065), target_cir=0.48,
         ),
