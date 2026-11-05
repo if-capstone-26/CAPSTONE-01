@@ -35,7 +35,7 @@ LOSS_GIVEN_DEFAULT = 0.65
 # CKPN run, and each month's change is built up gradually: accrued evenly over the days of the next
 # ALLOWANCE_BUILD_MONTHS months. Daily noise in the quality ratios therefore never turns into large one-day
 # charges or releases, and a single bad month does not dominate the early-year (YTD) ratios.
-ALLOWANCE_BUILD_MONTHS = 3
+ALLOWANCE_BUILD_MONTHS = 1
 
 
 @dataclass(frozen=True)

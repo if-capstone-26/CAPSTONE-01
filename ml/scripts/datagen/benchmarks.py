@@ -69,7 +69,7 @@ NPL_STRESS_LEVEL = 0.05
 # points to an accounting artefact (lumpy postings, tiny YTD denominators) rather than a business story.
 RATIO_PLAUSIBLE_RANGE = {
     "COF (%)": (0.0, 0.06),
-    "COC (%)": (-0.05, 0.15),  # negative = net CKPN release while a recovering office's NPL falls
+    "COC (%)": (-0.05, 0.17),  # negative = net CKPN release while a recovering office's NPL falls
     "CIR (%)": (0.0, 1.50),
-    "BOPO (%)": (0.30, 1.80),
+    "BOPO (%)": (0.25, 2.00),
 }

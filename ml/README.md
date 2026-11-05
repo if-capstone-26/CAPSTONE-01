@@ -114,7 +114,7 @@ first, then compute the ratio**; don't average office ratios.
   deposito on each office's monthly placement date.
 - **Credit quality:** Kol-2 / NPL ratios = scenario path (smooth S-curves at random dates) plus a slow,
   mean-reverting logit deviation; NPL lags Kol-2. CKPN = provisions for new defaults + the change in the
-  stage-based allowance, re-estimated at each month end and built up evenly over the next 3 months.
+  stage-based allowance, re-estimated at each month end and built up evenly over the next month.
 - **Daily accrual (no posting spikes):** non-interest opex accrues every calendar day (fixed costs evenly, variable
   costs with noise), one-off costs are amortised over 90 days, interest and CKPN accrue daily. YTD ratios are
   therefore stable from the first days of January.

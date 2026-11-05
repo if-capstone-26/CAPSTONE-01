@@ -18,7 +18,7 @@ SECTION_TITLES = {
     "awal_tahun": (
         "Rasio di awal tahun & rentang wajar",
         "Semua beban diakru harian (opex per hari kalender, biaya sekali-jalan diamortisasi 90 hari, CKPN dihitung "
-        "ulang tiap akhir bulan lalu dibentuk bertahap 3 bulan), sehingga rasio YTD sudah stabil sejak awal "
+        "ulang tiap akhir bulan lalu dibentuk merata pada bulan berikutnya), sehingga rasio YTD sudah stabil sejak awal "
         "Januari. Rasio yang tidak berlaku ditulis `NaN` dan tidak ikut dihitung di statistik. Batas wajar mencakup "
         "skenario stres (mis. BOPO > 100% pada `kredit_memburuk`, COC negatif saat CKPN di-release pada `pemulihan`).",
     ),

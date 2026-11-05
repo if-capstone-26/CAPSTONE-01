@@ -126,8 +126,8 @@ class FinanceTest(unittest.TestCase):
         self.assertEqual(charge[: feb_end + 1].sum(), 0.0)  # nothing booked before the month-end run
         self.assertAlmostEqual(charge.sum(), 90.0)
         mar, may = calendar.labels.index("2025-03-15"), calendar.labels.index("2025-05-15")
-        self.assertAlmostEqual(charge[mar] * 31, 30.0)  # a third per month, evenly over its days
-        self.assertAlmostEqual(charge[may] * 31, 30.0)
+        self.assertAlmostEqual(charge[mar] * 31, 90.0)  # booked in full next month, evenly over its days
+        self.assertEqual(charge[may], 0.0)
 
 
 class ScenarioTest(unittest.TestCase):
