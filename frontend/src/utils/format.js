@@ -1,81 +1,87 @@
-const numberFormat = (digits) =>
-  new Intl.NumberFormat("id-ID", {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  });
+const formatters = new Map();
 
-// unit: "jt" (selalu juta), "M" (selalu miliar), "auto" (pilih otomatis)
-export function formatRupiah(value, unit = "auto") {
-  const useBillion =
-    unit === "M" || (unit === "auto" && Math.abs(value) >= 1_000_000_000);
-
-  if (useBillion) return `${numberFormat(2).format(value / 1_000_000_000)} M`;
-  return `${numberFormat(0).format(value / 1_000_000)} jt`;
+function numberFormat(minDigits, maxDigits = minDigits) {
+  const key = `${minDigits}-${maxDigits}`;
+  if (!formatters.has(key)) {
+    formatters.set(
+      key,
+      new Intl.NumberFormat("id-ID", {
+        minimumFractionDigits: minDigits,
+        maximumFractionDigits: maxDigits,
+      })
+    );
+  }
+  return formatters.get(key);
 }
 
-// Persen capaian dibulatkan
+function roundTo(value, digits) {
+  const factor = 10 ** digits;
+  return Math.round(value * factor) / factor;
+}
+
+const TRILLION = 1_000_000_000_000;
+const BILLION = 1_000_000_000;
+const MILLION = 1_000_000;
+
+export function formatRupiah(value, { mDigits = 2, jtDigits = 0 } = {}) {
+  if (value == null) return "—";
+  const abs = Math.abs(value);
+  if (abs >= TRILLION) {
+    return `${numberFormat(mDigits).format(roundTo(value / TRILLION, mDigits))} T`;
+  }
+  if (abs >= BILLION) {
+    return `${numberFormat(mDigits).format(roundTo(value / BILLION, mDigits))} M`;
+  }
+  return `${numberFormat(jtDigits).format(roundTo(value / MILLION, jtDigits))} jt`;
+}
+
+export function formatPercent(value, digits = 1) {
+  if (value == null) return "—";
+  return `${numberFormat(digits).format(roundTo(value, digits))}%`;
+}
+
+export function formatPercentFlexible(value, maxDigits = 1) {
+  if (value == null) return "—";
+  return `${numberFormat(0, maxDigits).format(roundTo(value, maxDigits))}%`;
+}
+
+export function formatPoin(value) {
+  return `${numberFormat(1).format(roundTo(Math.abs(value), 1))} poin`;
+}
+
 export function getAchievement(actual, target) {
-  if (!target) return 0;
-  return Math.round((actual / target) * 100);
+  if (actual == null || !target) return null;
+  return (actual / target) * 100;
 }
 
-// Batas warna masih placeholder
-export const ACHIEVEMENT_THRESHOLDS = { good: 85, warning: 70 };
+const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
 
-// "good" = hijau, "warning" = kuning, "danger" = merah
-export function getAchievementTone(percent) {
-  if (percent >= ACHIEVEMENT_THRESHOLDS.good) return "good";
-  if (percent >= ACHIEVEMENT_THRESHOLDS.warning) return "warning";
-  return "danger";
+export function formatPointLabel(date) {
+  const [, month, day] = date.split("-");
+  const monthLabel = MONTH_SHORT[Number(month) - 1];
+  return day ? `${Number(day)} ${monthLabel}` : monthLabel;
+}
+
+export function formatDate(date) {
+  const [year, month, day] = date.slice(0, 10).split("-");
+  return `${Number(day)} ${MONTH_SHORT[Number(month) - 1]} ${year}`;
+}
+
+export function formatShortDate(date) {
+  const [, month, day] = date.slice(0, 10).split("-");
+  return `${Number(day)} ${MONTH_SHORT[Number(month) - 1]}`;
 }
 
 export function formatDateTime(iso) {
-  const date = new Date(iso);
-  const day = new Intl.DateTimeFormat("id-ID", {
-    day: "numeric",
-    month: "short",
+  const parts = new Intl.DateTimeFormat("en-GB", {
     year: "numeric",
-    timeZone: "Asia/Jakarta",
-  }).format(date);
-  const time = new Intl.DateTimeFormat("id-ID", {
+    month: "numeric",
+    day: "numeric",
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
     timeZone: "Asia/Jakarta",
-  })
-    .format(date)
-    .replace(".", ":");
-  return `${day}, ${time} WIB`;
-}
-
-const flexibleNumber = new Intl.NumberFormat("id-ID", {
-  maximumFractionDigits: 1,
-});
-
-export function formatKpiValue(value, unit) {
-  if (unit === "percent") return `${flexibleNumber.format(value)}%`;
-  return formatRupiah(value);
-}
-
-export function formatChange(change, changeUnit) {
-  const amount = flexibleNumber.format(Math.abs(change));
-  return changeUnit === "pp" ? `${amount} poin` : `${amount}%`;
-}
-
-export function formatKpiNote(kpi) {
-  if (kpi.targetMax != null) {
-    return `target maks ${formatKpiValue(kpi.targetMax, kpi.unit)}`;
-  }
-  if (kpi.unit === "percent") {
-    return `${formatRupiah(kpi.actual, "M")} dari ${formatRupiah(kpi.target, "M")}`;
-  }
-  return `${getAchievement(kpi.actual, kpi.target)}% dari ${formatRupiah(kpi.target, "M")}`;
-}
-
-export function formatShortDate(iso) {
-  return new Intl.DateTimeFormat("id-ID", {
-    day: "numeric",
-    month: "short",
-    timeZone: "Asia/Jakarta",
-  }).format(new Date(iso));
+  }).formatToParts(new Date(iso));
+  const get = (type) => parts.find((part) => part.type === type)?.value;
+  return `${Number(get("day"))} ${MONTH_SHORT[Number(get("month")) - 1]} ${get("year")}, ${get("hour")}:${get("minute")} WIB`;
 }

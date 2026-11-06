@@ -1,15 +1,31 @@
 import { ApiError, apiFetch } from "./api";
+import { UKO_DASHBOARDS } from "../mocks/ukoDashboard";
 
 export function getCurrentUser() {
   return apiFetch("/me");
 }
 
-export function getUkoDetail(code, period) {
-  const query = period ? `?period=${encodeURIComponent(period)}` : "";
-  return apiFetch(`/uko/${encodeURIComponent(code)}${query}`);
+const MOCK_DELAY_MS = 300;
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function findDashboard(code) {
+  const dashboard = UKO_DASHBOARDS[code?.toUpperCase()];
+  if (!dashboard) throw new ApiError(404, "Data dashboard unit ini belum tersedia");
+  return dashboard;
 }
 
-// Ambil set rekomendasi terakhir; buat baru jika belum ada
+export async function getUkoDashboard(code) {
+  await wait(MOCK_DELAY_MS);
+  const dashboard = { ...findDashboard(code) };
+  delete dashboard.summary;
+  return dashboard;
+}
+
+export async function getConditionSummary(code) {
+  await wait(MOCK_DELAY_MS * 2);
+  return findDashboard(code).summary;
+}
+
 export async function getRecommendations() {
   try {
     return toPanelData(await apiFetch("/recommendations/current"));
@@ -27,7 +43,6 @@ export async function saveRecommendations(runId, selectedIds) {
   return toPanelData(run);
 }
 
-// Ratakan cluster menjadi daftar yang dipakai RecommendationPanel
 function toPanelData(run) {
   return {
     runId: run.id,

@@ -1,10 +1,49 @@
 import { useState } from "react";
 import { Check } from "lucide-react";
-import { formatShortDate } from "../utils/format";
+import Panel from "../../components/common/Panel";
+import { ErrorRetry, SkeletonLines } from "../../components/common/AsyncState";
+import { formatShortDate } from "../../utils/format";
 
 const MAX_SELECTION = 3;
+const HINT = "Pilih 1–3 rekomendasi yang akan dijalankan.";
 
-export default function RecommendationPanel({ recommendations, onSave }) {
+export default function RecommendationPanel({ state, recommendations, onSave, onRetry }) {
+  const meta =
+    state === "ready"
+      ? `dihasilkan sistem · ${formatShortDate(recommendations.generatedAt)}`
+      : state === "error"
+        ? "gagal dimuat"
+        : "sedang diproses";
+
+  return (
+    <Panel title="Rekomendasi tindakan" meta={meta} aria-busy={state === "loading"}>
+      {state === "loading" && (
+        <>
+          <p className="mb-4 text-sm text-slate-600">{HINT}</p>
+          <div className="space-y-2" aria-hidden="true">
+            {["70%", "55%", "62%", "48%", "58%"].map((width) => (
+              <div key={width} className="rounded-lg border border-slate-200 px-4 py-3">
+                <SkeletonLines widths={[width]} />
+              </div>
+            ))}
+          </div>
+          <p className="mt-3 text-xs text-slate-500">Sedang menyusun rekomendasi…</p>
+        </>
+      )}
+      {state === "error" && (
+        <>
+          <p className="mb-3 text-sm text-slate-600">{HINT}</p>
+          <ErrorRetry message="Rekomendasi belum bisa dibuat. Coba muat ulang beberapa saat lagi." onRetry={onRetry} />
+        </>
+      )}
+      {state === "ready" && (
+        <RecommendationList key={recommendations.runId} recommendations={recommendations} onSave={onSave} />
+      )}
+    </Panel>
+  );
+}
+
+function RecommendationList({ recommendations, onSave }) {
   const [selectedIds, setSelectedIds] = useState(recommendations.selectedIds);
   const [isSaved, setIsSaved] = useState(recommendations.selectedIds.length > 0);
   const [isSaving, setIsSaving] = useState(false);
@@ -15,9 +54,7 @@ export default function RecommendationPanel({ recommendations, onSave }) {
 
   function toggle(id) {
     setSelectedIds((current) =>
-      current.includes(id)
-        ? current.filter((selectedId) => selectedId !== id)
-        : [...current, id]
+      current.includes(id) ? current.filter((selectedId) => selectedId !== id) : [...current, id]
     );
   }
 
@@ -35,19 +72,8 @@ export default function RecommendationPanel({ recommendations, onSave }) {
   }
 
   return (
-    <section className="rounded-lg border border-slate-200 bg-white p-4">
-      <div className="mb-1 flex items-baseline justify-between gap-4">
-        <h2 className="text-lg font-semibold text-blue-900">Rekomendasi tindakan</h2>
-        <span className="text-xs text-slate-500">
-          dihasilkan sistem · {formatShortDate(recommendations.generatedAt)}
-        </span>
-      </div>
-      <p className="mb-4 text-sm text-slate-600">
-        {isSaved
-          ? "Pilihan rekomendasi sudah disimpan."
-          : `Pilih maksimal ${MAX_SELECTION} rekomendasi yang akan dijalankan.`}
-      </p>
-
+    <>
+      <p className="mb-4 text-sm text-slate-600">{isSaved ? "Pilihan rekomendasi sudah disimpan." : HINT}</p>
       <ul className="grid gap-2">
         {recommendations.items.map((item) => {
           const isChecked = selectedIds.includes(item.id);
@@ -56,16 +82,14 @@ export default function RecommendationPanel({ recommendations, onSave }) {
             <li key={item.id}>
               <label
                 className={`flex items-start gap-3 rounded-lg border px-4 py-3 text-sm transition-colors ${
-                  isChecked
-                    ? "border-blue-600 bg-blue-50 text-blue-900"
-                    : "border-slate-200 text-slate-700"
+                  isChecked ? "border-bri-nusantara bg-bri-mentari text-bri-navy" : "border-slate-200 text-slate-700"
                 } ${isDisabled ? "cursor-not-allowed" : "cursor-pointer hover:border-slate-300"} ${
                   !isChecked && isDisabled ? "opacity-50" : ""
                 }`}
               >
                 <input
                   type="checkbox"
-                  className="mt-0.5 h-4 w-4 accent-blue-700"
+                  className="mt-0.5 h-4 w-4 accent-bri-nusantara"
                   checked={isChecked}
                   disabled={isDisabled}
                   onChange={() => toggle(item.id)}
@@ -91,18 +115,17 @@ export default function RecommendationPanel({ recommendations, onSave }) {
             type="button"
             onClick={handleSave}
             disabled={selectedIds.length === 0 || isSaving}
-            className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+            className="rounded-lg bg-bri-nusantara px-4 py-2 text-sm font-medium text-white hover:bg-bri-navy focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-bri-nusantara disabled:cursor-not-allowed disabled:bg-slate-300"
           >
             {isSaving ? "Menyimpan..." : "Simpan pilihan"}
           </button>
         )}
       </div>
-
       {error && (
-        <p className="mt-2 text-sm text-red-600" role="alert">
+        <p className="mt-2 text-sm text-red-700" role="alert">
           {error}
         </p>
       )}
-    </section>
+    </>
   );
 }

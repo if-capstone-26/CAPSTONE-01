@@ -1,0 +1,95 @@
+# Format data dashboard UKO untuk backend
+
+Untuk sekarang, dashboard UKO di frontend (issue #55) masih pakai data contoh dari `frontend/src/mocks/ukoDashboard.js`, isinya disamakan dengan desain Figma. Data pengguna (`GET /me`) dan rekomendasi (`/recommendations/...`) sudah ambil dari backend.
+
+Nanti kalau backend sudah kirim data dengan format di bawah ini, di frontend tinggal ganti fungsi `getUkoDashboard` dan `getConditionSummary` di `frontend/src/services/ukoService.js`.
+
+## Data dashboard
+
+Usulan endpoint: `GET /uko/:code/dashboard`
+
+```json
+{
+  "unit": {
+    "code": "UKO001", "name": "BRI Unit Kediri Kota", "type": "UNIT",
+    "area": "Area Kediri", "region": "Regional Jatim",
+    "hasLoans": true,
+    "hasCorporateFunds": true,
+    "dataDate": "2026-09-08",
+    "updatedAt": "2026-09-09T06:00:00+07:00"
+  },
+  "status": { "level": "kritis", "activeAlerts": 3 },
+  "alerts": [
+    { "id": "dpk-iws", "level": "kritis",
+      "title": "DPK IWS 78,9% dari target RKAP",
+      "description": "Turun 12% dalam 7 hari; di luar kebiasaan sejak 6 Sep." }
+  ],
+  "periods": [
+    { "id": "7d",  "label": "7 hari",         "rangeLabel": "2 – 8 Sep",      "compareLabel": "perubahan dalam 7 hari", "density": "harian" },
+    { "id": "mtd", "label": "Bulan berjalan", "rangeLabel": "1 – 8 Sep",      "compareLabel": "vs akhir Agustus",       "density": "harian" },
+    { "id": "ytd", "label": "Tahun berjalan", "rangeLabel": "Jan – Sep 2026", "compareLabel": "vs tahun lalu",          "density": "bulanan" }
+  ],
+  "kpis": {
+    "dpk":     { "value": 1420000000, "target": 1800000000, "status": "kritis", "change": { "7d": -12, "mtd": -9, "ytd": 5 } },
+    "totalOs": { "value": 1030000000, "target": 1200000000, "status": "peringatan", "change": { "7d": 2.1, "mtd": 2.8, "ytd": 12 },
+                 "risks": [ { "id": "KOL2", "value": 3.1, "max": 5, "status": "normal" },
+                            { "id": "NPL",  "value": 2.2, "max": 3, "status": "normal" } ] },
+    "ckpn":    { "value": 44200000, "change": 5700000,
+                 "compareLabel": "vs periode sama tahun lalu", "sinceLabel": "Total sejak 1 Jan 2026" }
+  },
+  "charts": {
+    "dpk":  { "IWS": { "Total": {}, "Tabungan": {}, "Giro": {}, "Deposito": {}, "CASA": {} },
+              "NWS": { "Total": {}, "Tabungan": {}, "Giro": {}, "Deposito": {}, "CASA": {} } },
+    "loan": { "Total": {}, "Mikro": {}, "Konsumer": {} },
+    "risk": { "KOL2": {}, "NPL": {} },
+    "ckpn": {}
+  },
+  "ratios": [
+    { "id": "cof", "name": "COF", "description": "Cost of Fund · akumulasi sejak Januari",
+      "value": 1.0, "change": -0.2, "compareLabel": "vs periode sama tahun lalu",
+      "reference": "Semakin kecil semakin baik", "higherIsBetter": false }
+  ],
+  "ratiosAsOf": "2026-09-08"
+}
+```
+
+Teks seperti `2 – 8 Sep` dan `Cost of Fund · akumulasi sejak Januari` di atas memang teks yang tampil di layar, jadi ditulis apa adanya.
+
+Penjelasan tiap bagian:
+- `unit.type` isinya `UNIT`, `KCP`, `CABANG`, atau `KANTOR KAS`.
+- `unit.hasLoans` diisi `false` untuk Kantor Kas, karena Kantor Kas tidak punya OS, KOL2, NPL, CKPN, dan COC.
+- `unit.hasCorporateFunds` diisi `false` kalau DPK IWS sama dengan DPK NWS (Kantor Kas). Kalau begitu, `charts.dpk` cukup berisi satu jenis saja.
+- `unit.dataDate` adalah tanggal posisi data, yaitu H-1.
+- `status.level` dan `level` di `alerts` isinya `kritis`, `peringatan`, atau `normal`. Status ini dihitung di backend.
+- Setiap grafik di `charts` isinya `unit` (`rupiah` atau `percent`), `target` (angka, atau null kalau tidak ada), dan `periods` untuk `7d`, `mtd`, dan `ytd`. Tiap periode berisi `axis` (nilai minimum dan maksimum sumbu Y) dan `points`, contohnya `{ "date": "2026-09-02", "value": 1610000000, "anomaly": false }`. Untuk tahun berjalan, tanggalnya pakai format bulan seperti `"2026-01"` (posisi akhir bulan).
+- `charts.loan` ditambah `"Small"` untuk KC dan KCP.
+- Di `charts.risk`, `target` adalah batas maksimum dalam persen.
+- `charts.ckpn` adalah akumulasi sejak 1 Januari dan tidak punya target.
+- `ratios` juga berisi COC (akumulasi sejak Januari), serta CIR dan BOPO (bulan berjalan, dibandingkan bulan lalu). Kalau rasionya tidak berlaku, misalnya COC di Kantor Kas, isi `"value": null` dan `"note": "Tidak berlaku · tanpa pinjaman"`.
+
+Yang perlu diperhatikan:
+- Nilai rupiah ditulis utuh dalam rupiah. Rasio, KOL2, dan NPL ditulis dalam persen, jadi 3.1 artinya 3,1%.
+- Persentase capaian dihitung di frontend dari `value` dibagi `target`. Kalau `target` masih null, frontend menampilkan "Target belum tersedia".
+- Status EWS dihitung di backend, frontend hanya menampilkan.
+- Rumus rasio mengikuti desain. COF dan COC dihitung dari awal Januari dan tidak disetahunkan. CIR adalah beban operasional (sudah termasuk beban bunga) dibagi NII. CIR dan BOPO dihitung per bulan berjalan.
+
+## Ringkasan kondisi
+
+Usulan endpoint: `GET /uko/:code/summary`
+
+```json
+{ "generatedAt": "2026-09-09",
+  "prioritas": "Mulai dari DPK: tahan dana Tabungan dan Giro ritel, penyumbang penurunan terbesar.",
+  "masihAman": "Kualitas pinjaman terjaga: KOL2 3,1% dan NPL 2,2% di bawah batas maksimum.",
+  "perluDiperhatikan": "CKPN naik 5,7 jt dan COC naik 0,1 poin dibanding periode yang sama tahun lalu." }
+```
+
+## Peringatan yang sudah dilihat
+
+Ini untuk badge angka di lonceng dan pop-up yang muncul sendiri waktu dashboard dibuka. Rencananya disimpan per pengguna di backend. Karena API-nya belum ada, untuk sementara frontend menyimpannya di localStorage browser (`frontend/src/services/alertSeenService.js`).
+
+Usulan API:
+- `GET /alerts/seen?unit=UKO001`, hasilnya daftar peringatan yang sudah dilihat, contohnya `["dpk-iws:kritis", "dpk-nws:kritis", "total-os:peringatan"]`.
+- `POST /alerts/seen` dengan isi `{ "unit": "UKO001", "keys": [...] }`. Dipanggil waktu lonceng diklik atau pop-up ditutup.
+
+Badge dan pop-up hanya muncul kalau ada peringatan aktif yang belum ada di daftar itu, misalnya ada metrik yang baru bermasalah atau statusnya semakin parah (dari Peringatan jadi Kritis).
