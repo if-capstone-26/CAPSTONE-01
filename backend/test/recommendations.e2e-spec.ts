@@ -14,12 +14,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
     const ids: Record<string, string> = {};
 
     const as = (email: string) => ({ 'X-User-Id': ids[email] });
-    const BUDI = 'ops.kediri.kota@example.com';
-    const SARI = 'ops.kediri.pare@example.com';
-    const HENDRA = 'ops.malang.kota@example.com';
-    const AREA_KEDIRI = 'area.kediri@example.com';
-    const AREA_MALANG = 'area.malang@example.com';
-    const REGIONAL = 'regional.jatim@example.com';
+    const BUDI = 'ops.medan1.utama@example.com';
+    const SARI = 'ops.medan1.kas@example.com';
+    const HENDRA = 'ops.medan2.utama@example.com';
+    const AREA_MEDAN1 = 'area.medan1@example.com';
+    const AREA_MEDAN2 = 'area.medan2@example.com';
+    const REGIONAL = 'regional.sumut@example.com';
 
     beforeAll(async () => {
       process.env.INGEST_API_KEY = INGEST_KEY;
@@ -33,7 +33,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       const users = await app.get(PrismaService).user.findMany({
         where: {
           email: {
-            in: [BUDI, SARI, HENDRA, AREA_KEDIRI, AREA_MALANG, REGIONAL],
+            in: [BUDI, SARI, HENDRA, AREA_MEDAN1, AREA_MEDAN2, REGIONAL],
           },
         },
       });
@@ -55,7 +55,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         .set(as(BUDI))
         .expect(200)
         .expect(({ body }) => {
-          expect(body.uko.code).toBe('UKO001');
+          expect(body.uko.code).toBe('1005');
           expect(body.roleLabel).toBe('Pimpinan UKO');
           expect(body.canSelectRecommendations).toBe(true);
         }));
@@ -63,7 +63,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
     it('forbids area and regional users from using recommendations', async () => {
       await http()
         .post('/api/recommendations/runs')
-        .set(as(AREA_KEDIRI))
+        .set(as(AREA_MEDAN1))
         .expect(403);
       await http()
         .get('/api/recommendations/current')
@@ -149,29 +149,29 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
       const area = await http()
         .get('/api/selections')
-        .set(as(AREA_KEDIRI))
+        .set(as(AREA_MEDAN1))
         .expect(200);
-      expect(byUko(area.body).has('UKO001')).toBe(true);
+      expect(byUko(area.body).has('1005')).toBe(true);
 
       const other = await http()
         .get('/api/selections')
-        .set(as(AREA_MALANG))
+        .set(as(AREA_MEDAN2))
         .expect(200);
-      expect(byUko(other.body).has('UKO001')).toBe(false);
+      expect(byUko(other.body).has('1005')).toBe(false);
 
       const regional = await http()
-        .get('/api/selections?ukoCode=UKO001&pageSize=5')
+        .get('/api/selections?ukoCode=1005&pageSize=5')
         .set(as(REGIONAL))
         .expect(200);
       expect(regional.body.items.length).toBeGreaterThan(0);
       expect(regional.body.pageSize).toBe(5);
 
       const own = await http().get('/api/selections').set(as(SARI)).expect(200);
-      expect(byUko(own.body).has('UKO001')).toBe(false);
+      expect(byUko(own.body).has('1005')).toBe(false);
 
       await http()
         .get('/api/selections/stats')
-        .set(as(AREA_KEDIRI))
+        .set(as(AREA_MEDAN1))
         .expect(200)
         .expect(({ body }) => {
           expect(body.totalSelections).toBeGreaterThan(0);
@@ -205,7 +205,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       await http()
         .post('/api/ingest/runs')
         .set('X-Api-Key', INGEST_KEY)
-        .send({ ...payload, userId: ids[AREA_MALANG] })
+        .send({ ...payload, userId: ids[AREA_MEDAN2] })
         .expect(400);
 
       const { body } = await http()

@@ -6,66 +6,90 @@ import {
   PrismaClient,
   UserRole,
 } from '../src/generated/prisma/client.js';
+import { readOffices, resolveMlDataDir } from '../src/uko/data/ml-csv.js';
 
 const prisma = new PrismaClient({
   adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL ?? '' }),
 });
 
-const REGION = { code: 'JTM', name: 'Regional Jatim' };
+/** Short hierarchy code from an ml/data name, e.g. Area Medan 1 becomes MEDAN-1. */
+function hierarchyCode(name: string): string {
+  return name
+    .replace(/^Area /, '')
+    .replace(/ \(.*\)$/, '')
+    .toUpperCase()
+    .replace(/\s+/g, '-');
+}
 
-const AREAS = [
-  { code: 'KDR', name: 'Area Kediri' },
-  { code: 'MLG', name: 'Area Malang' },
-];
+const OFFICES = readOffices(resolveMlDataDir(process.env.ML_DATA_DIR));
 
-const UKOS = [
-  { code: 'UKO001', name: 'BRI Unit Kediri Kota', area: 'KDR' },
-  { code: 'UKO002', name: 'BRI Unit Pare', area: 'KDR' },
-  { code: 'UKO003', name: 'BRI Unit Malang Kota', area: 'MLG' },
-];
+const REGIONS = [...new Set(OFFICES.map((office) => office.region))].map(
+  (name) => ({ code: hierarchyCode(name), name }),
+);
+
+const AREAS = [...new Set(OFFICES.map((office) => office.area))].map((name) => ({
+  code: hierarchyCode(name),
+  name,
+  region: hierarchyCode(OFFICES.find((o) => o.area === name)!.region),
+}));
+
+const UKOS = OFFICES.map(({ code, name, area }) => ({
+  code,
+  name,
+  area: hierarchyCode(area),
+}));
+
+const DEMO_REGION = 'REGION-1';
 
 const USERS = [
   {
-    email: 'regional.jatim@example.com',
+    email: 'regional.sumut@example.com',
     fullName: 'Rina Wijaya',
     role: UserRole.regional,
     area: null,
     uko: null,
   },
   {
-    email: 'area.kediri@example.com',
+    email: 'area.medan1@example.com',
     fullName: 'Agus Pratama',
     role: UserRole.area,
-    area: 'KDR',
+    area: 'MEDAN-1',
     uko: null,
   },
   {
-    email: 'area.malang@example.com',
+    email: 'area.medan2@example.com',
     fullName: 'Dewi Lestari',
     role: UserRole.area,
-    area: 'MLG',
+    area: 'MEDAN-2',
     uko: null,
   },
   {
-    email: 'ops.kediri.kota@example.com',
+    email: 'ops.medan1.utama@example.com',
     fullName: 'Budi Santoso',
     role: UserRole.operational,
-    area: 'KDR',
-    uko: 'UKO001',
+    area: 'MEDAN-1',
+    uko: '1005',
   },
   {
-    email: 'ops.kediri.pare@example.com',
+    email: 'ops.medan1.kas@example.com',
     fullName: 'Sari Handayani',
     role: UserRole.operational,
-    area: 'KDR',
-    uko: 'UKO002',
+    area: 'MEDAN-1',
+    uko: '1007',
   },
   {
-    email: 'ops.malang.kota@example.com',
+    email: 'ops.medan2.utama@example.com',
     fullName: 'Hendra Gunawan',
     role: UserRole.operational,
-    area: 'MLG',
-    uko: 'UKO003',
+    area: 'MEDAN-2',
+    uko: '1027',
+  },
+  {
+    email: 'ops.palembang1.sub@example.com',
+    fullName: 'Maya Sari',
+    role: UserRole.operational,
+    area: 'PALEMBANG-1',
+    uko: '1074',
   },
 ];
 
@@ -217,19 +241,25 @@ const CLUSTERS = [
 const PERIOD = { start: new Date('2026-09-01'), end: new Date('2026-09-08') };
 
 const METRIC_VALUES: Record<string, Record<string, [number, number]>> = {
-  UKO001: {
+  '1005': {
     DPK: [1_420_000_000, 1_800_000_000],
     KREDIT: [1_030_000_000, 1_200_000_000],
     CIR: [72, 65],
     CKPN: [48_000_000, 50_000_000],
   },
-  UKO002: {
+  '1007': {
     DPK: [2_100_000_000, 2_000_000_000],
     KREDIT: [900_000_000, 1_100_000_000],
     CIR: [60, 65],
     CKPN: [61_000_000, 55_000_000],
   },
-  UKO003: {
+  '1074': {
+    DPK: [1_500_000_000, 1_800_000_000],
+    KREDIT: [1_000_000_000, 1_200_000_000],
+    CIR: [70, 65],
+    CKPN: [55_000_000, 50_000_000],
+  },
+  '1027': {
     DPK: [1_700_000_000, 1_900_000_000],
     KREDIT: [1_500_000_000, 1_400_000_000],
     CIR: [64, 65],
@@ -237,27 +267,38 @@ const METRIC_VALUES: Record<string, Record<string, [number, number]>> = {
   },
 };
 
-/** Upserts the region, its areas and UKOs, and users for every role. */
+/** Upserts the ml/data regions, areas and UKOs, and users for every role. */
 async function seedHierarchy() {
-  const region = await prisma.region.upsert({
-    where: { code: REGION.code },
-    update: { name: REGION.name },
-    create: REGION,
-  });
+  const regionIds = new Map<string, bigint>();
+  for (const region of REGIONS) {
+    const row = await prisma.region.upsert({
+      where: { code: region.code },
+      update: { name: region.name },
+      create: region,
+    });
+    regionIds.set(region.code, row.id);
+  }
 
   const areaIds = new Map<string, bigint>();
-  for (const area of AREAS) {
+  const areaRegions = new Map<string, bigint>();
+  for (const { region, ...area } of AREAS) {
+    const regionId = regionIds.get(region)!;
     const row = await prisma.area.upsert({
       where: { code: area.code },
       update: { name: area.name },
-      create: { ...area, regionId: region.id },
+      create: { ...area, regionId },
     });
     areaIds.set(area.code, row.id);
+    areaRegions.set(area.code, regionId);
   }
 
   const ukoIds = new Map<string, bigint>();
   for (const { area, ...uko } of UKOS) {
-    const data = { ...uko, areaId: areaIds.get(area)!, regionId: region.id };
+    const data = {
+      ...uko,
+      areaId: areaIds.get(area)!,
+      regionId: areaRegions.get(area)!,
+    };
     const row = await prisma.uko.upsert({
       where: { code: uko.code },
       update: data,
@@ -270,7 +311,7 @@ async function seedHierarchy() {
   for (const { area, uko, ...user } of USERS) {
     const data = {
       ...user,
-      regionId: region.id,
+      regionId: area ? areaRegions.get(area)! : regionIds.get(DEMO_REGION)!,
       areaId: area ? areaIds.get(area)! : null,
       ukoId: uko ? ukoIds.get(uko)! : null,
     };

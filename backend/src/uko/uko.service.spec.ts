@@ -1,13 +1,18 @@
+import { rmSync } from 'node:fs';
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { AuthUser } from '../auth/auth.types.js';
+import { EwsService } from '../ews/ews.service.js';
 import { UkoService } from './uko.service.js';
 import { UkoAccessService } from './uko-access.service.js';
+import { CsvUkoRepository } from './repositories/csv-uko.repository.js';
 import { UkoRepository } from './repositories/uko.repository.js';
-import { DummyUkoRepository } from './repositories/dummy-uko.repository.js';
+import { writeMlFixture } from './testing/ml-fixture.js';
+import { Alert } from './uko.types.js';
 
-const KNOWN_CODES = new Set(['UKO001', 'UKO002']);
-const ALLOWED_CODES = new Set(['UKO001']);
+const KNOWN_CODES = new Set(['1001', '1002']);
+const ALLOWED_CODES = new Set(['1001']);
 
 const fakeAccess = {
   accessibleCodes: async () => ALLOWED_CODES,
@@ -18,16 +23,39 @@ const fakeAccess = {
   },
 };
 
+const ALERT: Alert = {
+  id: 'dpk-band-2026-03-14',
+  severity: 'critical',
+  title: 'DPK turun tajam',
+  description: 'Pergerakan harian 3,2σ',
+};
+
 describe('UkoService', () => {
   let service: UkoService;
+  let dataDir: string;
   const user = {} as AuthUser;
+  const fakeEws = {
+    forUko: vi.fn(),
+  };
+
+  beforeAll(() => {
+    dataDir = writeMlFixture();
+  });
+
+  afterAll(() => rmSync(dataDir, { recursive: true }));
 
   beforeEach(async () => {
+    fakeEws.forUko.mockResolvedValue({ alerts: [], anomalyDates: new Set() });
     const moduleRef = await Test.createTestingModule({
       providers: [
         UkoService,
-        { provide: UkoRepository, useClass: DummyUkoRepository },
+        { provide: UkoRepository, useClass: CsvUkoRepository },
         { provide: UkoAccessService, useValue: fakeAccess },
+        { provide: EwsService, useValue: fakeEws },
+        {
+          provide: ConfigService,
+          useValue: { get: () => dataDir },
+        },
       ],
     }).compile();
 
@@ -36,39 +64,98 @@ describe('UkoService', () => {
 
   it('lists only UKO summaries within the jurisdiction', async () => {
     const result = await service.findAll(user);
-    expect(result.map((s) => s.code)).toEqual(['UKO001']);
+    expect(result.map((s) => s.code)).toEqual(['1001']);
   });
 
-  it('finds a UKO detail by code, case-insensitively', async () => {
-    const result = await service.findByCode(user, 'uko001');
-    expect(result.uko.code).toBe('UKO001');
+  it('finds a UKO detail by its ml/data code', async () => {
+    const result = await service.findByCode(user, '1001');
+    expect(result.uko.code).toBe('1001');
+    expect(result.uko.name).toBe('KC Satu');
     expect(result.kpis.length).toBeGreaterThan(0);
   });
 
   it('defaults to the "7d" period when none is given', async () => {
-    const result = await service.findByCode(user, 'UKO001');
+    const result = await service.findByCode(user, '1001');
     expect(result.period.active).toBe('7d');
+    expect(result.trends.dpk.points).toHaveLength(7);
   });
 
   it('returns data for the "mtd" period', async () => {
-    const result = await service.findByCode(user, 'UKO001', 'mtd');
+    const result = await service.findByCode(user, '1001', 'mtd');
     expect(result.period.active).toBe('mtd');
-    expect(result.period.rangeLabel).toBe('1 – 8 Sep');
+    expect(result.period.rangeLabel).toBe('1 Mar – 15 Mar');
   });
 
-  it('returns data for the "ytd" period', async () => {
-    const result = await service.findByCode(user, 'UKO001', 'ytd');
+  it('returns month-end points for the "ytd" period', async () => {
+    const result = await service.findByCode(user, '1001', 'ytd');
     expect(result.period.active).toBe('ytd');
-    expect(result.trends.dpk.points.length).toBe(9);
+    expect(result.trends.dpk.points.map((p) => p.date)).toEqual([
+      '2026-01',
+      '2026-02',
+      '2026-03',
+    ]);
+  });
+
+  it('returns a DPK breakdown aligned with the total DPK trend', async () => {
+    const result = await service.findByCode(user, '1001');
+    expect(Object.keys(result.dpkBreakdown)).toEqual([
+      'tabungan',
+      'deposito-iws',
+      'deposito-nws',
+      'giro-iws',
+      'giro-nws',
+      'casa-iws',
+      'casa-nws',
+    ]);
+    expect(result.dpkBreakdown['giro-iws'].points.map((p) => p.date)).toEqual(
+      result.trends.dpk.points.map((p) => p.date),
+    );
   });
 
   it('falls back to the default period for an unknown period id', async () => {
-    const result = await service.findByCode(user, 'UKO001', 'nonexistent');
+    const result = await service.findByCode(user, '1001', 'nonexistent');
     expect(result.period.active).toBe('7d');
   });
 
+  it('serves stored alerts and derives the status from them', async () => {
+    fakeEws.forUko.mockResolvedValue({
+      alerts: [ALERT],
+      anomalyDates: new Set(),
+    });
+    const result = await service.findByCode(user, '1001');
+    expect(fakeEws.forUko).toHaveBeenCalledWith('1001');
+    expect(result.alerts).toEqual([ALERT]);
+    expect(result.status).toEqual({
+      level: 'critical',
+      label: 'Perlu tindakan',
+      activeAlerts: 1,
+    });
+  });
+
+  it('reports a normal status without alerts', async () => {
+    const result = await service.findByCode(user, '1001');
+    expect(result.status.label).toBe('Normal');
+    expect(result.status.activeAlerts).toBe(0);
+  });
+
+  it('marks anomalous DPK days on daily and monthly trends', async () => {
+    fakeEws.forUko.mockResolvedValue({
+      alerts: [],
+      anomalyDates: new Set(['2026-03-14', '2026-01-05']),
+    });
+    const daily = await service.findByCode(user, '1001');
+    expect(
+      daily.trends.dpk.points.filter((p) => p.anomaly).map((p) => p.date),
+    ).toEqual(['2026-03-14']);
+
+    const monthly = await service.findByCode(user, '1001', 'ytd');
+    expect(
+      monthly.trends.dpk.points.filter((p) => p.anomaly).map((p) => p.date),
+    ).toEqual(['2026-01', '2026-03']);
+  });
+
   it('throws ForbiddenException outside the jurisdiction', async () => {
-    await expect(service.findByCode(user, 'UKO002')).rejects.toThrow(
+    await expect(service.findByCode(user, '1002')).rejects.toThrow(
       ForbiddenException,
     );
   });

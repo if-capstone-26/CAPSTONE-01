@@ -66,6 +66,7 @@ export function formatKpiNote(kpi) {
   if (kpi.targetMax != null) {
     return `target maks ${formatKpiValue(kpi.targetMax, kpi.unit)}`;
   }
+  if (kpi.target == null) return "Target belum tersedia";
   if (kpi.unit === "percent") {
     return `${formatRupiah(kpi.actual, "M")} dari ${formatRupiah(kpi.target, "M")}`;
   }
@@ -73,8 +74,9 @@ export function formatKpiNote(kpi) {
 }
 
 export function formatShortDate(iso) {
+  const isMonth = iso.length === 7;
   return new Intl.DateTimeFormat("id-ID", {
-    day: "numeric",
+    ...(isMonth ? { year: "2-digit" } : { day: "numeric" }),
     month: "short",
     timeZone: "Asia/Jakarta",
   }).format(new Date(iso));

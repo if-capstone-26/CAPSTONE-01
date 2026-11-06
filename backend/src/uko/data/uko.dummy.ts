@@ -444,4 +444,5 @@ const ukoKediriKota: UkoRecord = {
   },
 };
 
-export const ukoRecords: UkoRecord[] = [ukoKediriKota];
+/** Placeholder content for what ml/data does not feed yet: non-DPK KPIs, products and analysis. */
+export const ukoTemplate: UkoRecord = ukoKediriKota;

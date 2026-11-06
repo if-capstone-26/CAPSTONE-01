@@ -48,6 +48,23 @@ enum MetricDirection {
   @@map("metric_direction")
 }
 
+enum EwsSeverity {
+  info
+  warning
+  critical
+
+  @@map("ews_severity")
+}
+
+enum EwsRule {
+  band
+  drift
+  regime
+  forecast
+
+  @@map("ews_rule")
+}
+
 model Region {
   id        BigInt   @id @default(autoincrement())
   code      String   @unique @db.VarChar(32)
@@ -89,13 +106,39 @@ model Uko {
   name      String   @db.VarChar(128)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  area  Area   @relation(fields: [areaId, regionId], references: [id, regionId], onDelete: NoAction, onUpdate: NoAction, map: "fk_ukos_area")
-  users User[]
+  area      Area       @relation(fields: [areaId, regionId], references: [id, regionId], onDelete: NoAction, onUpdate: NoAction, map: "fk_ukos_area")
+  users     User[]
+  ewsAlerts EwsAlert[]
 
   @@unique([id, areaId, regionId], map: "uq_ukos_id_scope")
   @@index([areaId], map: "ix_ukos_area")
   @@index([regionId], map: "ix_ukos_region")
   @@map("ukos")
+}
+
+model EwsAlert {
+  id           BigInt      @id @default(autoincrement())
+  ukoId        BigInt      @map("uko_id")
+  metric       String      @db.VarChar(32)
+  rule         EwsRule
+  severity     EwsSeverity
+  detectedOn   DateTime    @map("detected_on") @db.Date
+  lastSeenOn   DateTime    @map("last_seen_on") @db.Date
+  isActive     Boolean     @default(false) @map("is_active")
+  title        String      @db.VarChar(255)
+  description  String
+  value        Decimal     @db.Decimal(24, 6)
+  zScore       Decimal?    @map("z_score") @db.Decimal(14, 6)
+  sigmaEwma    Decimal?    @map("sigma_ewma") @db.Decimal(14, 6)
+  sigmaRolling Decimal?    @map("sigma_rolling") @db.Decimal(14, 6)
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  uko Uko @relation(fields: [ukoId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([ukoId, metric, rule, detectedOn], map: "uq_ews_alerts_episode")
+  @@index([ukoId, lastSeenOn], map: "ix_ews_alerts_uko_last_seen")
+  @@index([ukoId, isActive], map: "ix_ews_alerts_uko_active")
+  @@map("ews_alerts")
 }
 
 model User {
