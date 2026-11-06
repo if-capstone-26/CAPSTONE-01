@@ -1,14 +1,34 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { AuthUser } from '../auth/auth.types.js';
+import { EwsService, toStatus } from '../ews/ews.service.js';
 import { UkoRepository } from './repositories/uko.repository.js';
 import { UkoAccessService } from './uko-access.service.js';
-import { UkoDetail, UkoSummary } from './uko.types.js';
+import { Trend, UkoDetail, UkoSummary } from './uko.types.js';
+
+/** Marks DPK points outside the band; monthly points match any day of that month. */
+function markDpkAnomalies(
+  trends: Record<string, Trend>,
+  dates: Set<string>,
+): Record<string, Trend> {
+  const days = [...dates];
+  return {
+    ...trends,
+    dpk: {
+      ...trends.dpk,
+      points: trends.dpk.points.map((point) => ({
+        ...point,
+        anomaly: days.some((date) => date.startsWith(point.date)),
+      })),
+    },
+  };
+}
 
 @Injectable()
 export class UkoService {
   constructor(
     private readonly ukoRepository: UkoRepository,
     private readonly ukoAccess: UkoAccessService,
+    private readonly ews: EwsService,
   ) {}
 
   /** Returns summaries of the UKO units within the user's jurisdiction. */
@@ -39,18 +59,20 @@ export class UkoService {
     const periodId =
       period && record.periods[period] ? period : record.defaultPeriod;
     const slice = record.periods[periodId];
+    const { alerts, anomalyDates } = await this.ews.forUko(record.uko.code);
 
     return {
       uko: record.uko,
       user: record.user,
-      status: record.status,
-      alerts: record.alerts,
+      status: toStatus(alerts),
+      alerts,
       productGroups: record.productGroups,
       analysis: record.analysis,
       period: slice.period,
       kpis: slice.kpis,
       defaultTrend: slice.defaultTrend,
-      trends: slice.trends,
+      trends: markDpkAnomalies(slice.trends, anomalyDates),
+      dpkBreakdown: slice.dpkBreakdown ?? {},
     };
   }
 }

@@ -59,7 +59,7 @@ Building blocks in `src/auth/`:
 - `@Roles([UserRole.operational])` restricts a route to specific roles (`403` otherwise).
 - `ukoJurisdiction(user)` (`jurisdiction.ts`) returns a Prisma `where` limiting UKOs to the caller's jurisdiction.
 
-KPI data behind `/api/uko` is still dummy (only `UKO001` has data); jurisdiction is checked against the `ukos` table.
+`/api/uko` serves real DPK figures from the CSVs in `ML_DATA_DIR` (default `../ml/data`) for every office, and alerts from `ews_alerts`, filled by the EWS job through `POST /api/ingest/ews`. Credit, CIR and CKPN KPIs, products and analysis are still placeholders from `uko.dummy.ts`. Jurisdiction is checked against the `ukos` table.
 
 ## Recommendation flow
 

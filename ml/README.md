@@ -123,6 +123,35 @@ first, then compute the ratio**; don't average office ratios.
   parameters; every area mixes at least 4 scenarios. Opex is set so CIR starts near the scenario target
   ("ratio first"), then moves with rates, volumes and credit quality.
 
+## Early Warning System
+
+`scripts/run_ews.py` recomputes every alert from the CSVs, rewrites `reports/ews_evaluation.md` and, with
+`--post`, replaces the alerts held by the backend. It uses `requirements-ews.txt`, kept apart from
+`requirements.txt` so the generator's pinned packages never change. In Docker, run
+`docker compose --profile jobs run --rm --build ews`. Nothing schedules it yet: run it after new data arrives.
+
+Metrics per UKO, on business days: DPK, Kredit, NPL and Kol-2 share of OS, plus trailing 30-day CoF, CoC, CIR and
+CKPN built from daily accruals, because year-to-date ratios restart in January and react too slowly. Kantor Kas
+have no loan metrics. Regional Offices are not monitored.
+
+| Rule | Condition | Severity |
+| ---- | --------- | -------- |
+| `band` | Adverse log return of at least 2σ on both EWMA (λ = 0.94) and rolling std (n = 30), using volatility up to the day before | warning; critical at 3σ |
+| `drift` | CoF, CoC > 3.5%, CIR > 55%, NPL > 3.5%, Kol-2 > 6.5% for 10 business days | warning; critical for NPL > 5% |
+| `drift` | 20-day average of DPK or Kredit more than 5% below its 60-day peak | warning; critical above 10% |
+| `regime` | GARCH(1,1) conditional variance above the 95th percentile of its own past | info |
+| `forecast` | On day T-1, an office still inside a drift limit has at least a 50% chance of crossing it on day T | warning |
+
+The forecast treats tomorrow's value as lognormal around today's, shifted by the 10-day trend, with GARCH's next-day
+variance (EWMA where GARCH cannot fit). It can warn about limits being approached; sudden shocks and their direction
+stay unpredictable. `reports/ews_evaluation.md` backtests it.
+
+Limits are internal assumptions taken from the healthy ranges above, not regulation. `band` catches sudden shocks
+and fires at about the same rate in every scenario; `drift` is what separates deteriorating offices. An alert
+shows only while it holds on the latest data date, so it clears by itself on recovery; past DPK shocks
+remain as red dots on the chart. CKPN `band` alerts are dropped on days CoC alerts too. GARCH fits
+differ slightly between operating systems, so `regime` counts can vary by a few alerts; other rules do not.
+
 ## Code layout
 
 ```

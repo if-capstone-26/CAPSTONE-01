@@ -40,6 +40,7 @@ export default function TrendChart({ trend, breakdown, rangeLabel }) {
     label: formatShortDate(point.date),
   }));
   const formatValue = (value) => formatKpiValue(value, activeTrend.unit);
+  const hasTarget = activeTrend.target != null;
 
   return (
     <section className="rounded-lg border border-slate-200 bg-white p-4">
@@ -69,12 +70,14 @@ export default function TrendChart({ trend, breakdown, rangeLabel }) {
               domain={["auto", "auto"]}
             />
             <Tooltip formatter={(value) => [formatValue(value), "Nilai"]} />
-            <ReferenceLine
-              y={activeTrend.target}
-              stroke={COLORS.target}
-              strokeDasharray="4 4"
-              ifOverflow="extendDomain"
-            />
+            {hasTarget && (
+              <ReferenceLine
+                y={activeTrend.target}
+                stroke={COLORS.target}
+                strokeDasharray="4 4"
+                ifOverflow="extendDomain"
+              />
+            )}
             <Line
               type="monotone"
               dataKey="value"
@@ -91,10 +94,12 @@ export default function TrendChart({ trend, breakdown, rangeLabel }) {
       <div className="mt-3 flex flex-wrap gap-5 text-xs text-slate-600">
         <LegendItem swatch="h-0.5 w-5 bg-blue-700" label="Realisasi harian" />
         <LegendItem swatch="h-3 w-3 rounded-full bg-red-600" label="Di luar kebiasaan" />
-        <LegendItem
-          swatch="h-0 w-5 border-t-2 border-dashed border-slate-400"
-          label="Target harian"
-        />
+        {hasTarget && (
+          <LegendItem
+            swatch="h-0 w-5 border-t-2 border-dashed border-slate-400"
+            label="Target harian"
+          />
+        )}
       </div>
     </section>
   );
