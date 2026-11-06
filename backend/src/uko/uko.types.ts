@@ -62,7 +62,7 @@ export interface TrendPoint {
 export interface Trend {
   title: string;
   unit: Unit;
-  target: number;
+  target: number | null;
   points: TrendPoint[];
 }
 
@@ -96,6 +96,7 @@ export interface UkoDetail {
   kpis: Kpi[];
   defaultTrend: string;
   trends: Record<string, Trend>;
+  dpkBreakdown: Record<string, Trend>;
   productGroups: ProductGroup[];
   analysis: Analysis;
 }
@@ -106,6 +107,7 @@ export interface UkoPeriodSlice {
   kpis: Kpi[];
   defaultTrend: string;
   trends: Record<string, Trend>;
+  dpkBreakdown?: Record<string, Trend>;
 }
 
 /** Full stored record for one UKO: fields shared across periods plus a slice per period id. */

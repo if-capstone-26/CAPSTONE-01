@@ -33,7 +33,7 @@ describe('App (e2e)', () => {
 
   it('GET /api/uko/:code rejects a malformed X-User-Id header', () => {
     return request(app.getHttpServer())
-      .get('/api/uko/UKO001')
+      .get('/api/uko/1005')
       .set('X-User-Id', 'abc')
       .expect(401);
   });

@@ -1,18 +1,19 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module.js';
+import { EwsModule } from '../ews/ews.module.js';
 import { UkoController } from './uko.controller.js';
 import { UkoService } from './uko.service.js';
 import { UkoAccessService } from './uko-access.service.js';
 import { UkoRepository } from './repositories/uko.repository.js';
-import { DummyUkoRepository } from './repositories/dummy-uko.repository.js';
+import { CsvUkoRepository } from './repositories/csv-uko.repository.js';
 
 @Module({
-  imports: [AuthModule],
+  imports: [AuthModule, EwsModule],
   controllers: [UkoController],
   providers: [
     UkoService,
     UkoAccessService,
-    { provide: UkoRepository, useClass: DummyUkoRepository },
+    { provide: UkoRepository, useClass: CsvUkoRepository },
   ],
 })
 export class UkoModule {}
