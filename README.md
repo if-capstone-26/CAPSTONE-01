@@ -5,6 +5,10 @@
 
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/)
 
+## Deployment
+
+- [Panduan deployment staging ke VPS](docs/staging-deployment.md)
+
 ## Root environment file
 
 For Docker Compose, copy `.env.example` to `.env` in the repository root if `.env` does not already exist, then set local values there. Compose uses this file for build arguments and container environment variables. Do not commit `.env` or share secret values.
