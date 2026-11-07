@@ -1,26 +1,28 @@
 import { UKO_PLACEHOLDER } from "../mocks/ukoDashboard";
 import { formatDateRange, formatMonthName } from "../utils/format";
-import { niceAxis, resample, sumSeries } from "../utils/series";
-import { getStatus, isActionable, sortByStatus } from "../utils/status";
+import { niceAxis, resample } from "../utils/series";
+import { isActionable, sortByStatus } from "../utils/status";
+import {
+  breakdown,
+  dpkNwsTotal,
+  dpkTotal,
+  getDpkKpi,
+  getPlaceholderScale,
+  getUnitType,
+  getUpdatedAt,
+  toAlerts,
+  toLevel,
+  unitHasLoans,
+  worstLevel,
+} from "./ukoDetail";
 
 export const PERIOD_IDS = ["7d", "mtd", "ytd"];
-
-const SEVERITY_LEVEL = { critical: "kritis", warning: "peringatan", info: "normal" };
-
-const UNIT_TYPES = [
-  { prefix: "KCP ", type: "KCP" },
-  { prefix: "KC ", type: "CABANG" },
-  { prefix: "KK ", type: "KANTOR KAS" },
-  { prefix: "UNIT ", type: "UNIT" },
-];
 
 const COMPARE_LABEL = {
   "7d": () => "perubahan dalam 7 hari",
   mtd: (lastDate) => `vs akhir ${formatMonthName(previousMonth(lastDate))}`,
   ytd: (lastDate) => `vs akhir Desember ${Number(lastDate.slice(0, 4)) - 1}`,
 };
-
-const UPDATE_TIME = "T06:00:00+07:00";
 
 const NO_LOANS_NOTE = "Tidak berlaku · tanpa pinjaman";
 const PENDING_NOTE = "Menunggu data";
@@ -33,9 +35,6 @@ const SUMMARY_METRICS = [
   { id: "ckpn", label: "CKPN", needsLoans: true },
 ];
 
-const dpkTotal = (detail) => detail.trends.dpk.points;
-const breakdown = (id) => (detail) => detail.dpkBreakdown[id]?.points ?? [];
-
 const DPK_SOURCES = {
   IWS: {
     Total: dpkTotal,
@@ -45,7 +44,7 @@ const DPK_SOURCES = {
     CASA: breakdown("casa-iws"),
   },
   NWS: {
-    Total: (detail) => sumSeries(breakdown("tabungan")(detail), breakdown("giro-nws")(detail), breakdown("deposito-nws")(detail)),
+    Total: dpkNwsTotal,
     Tabungan: breakdown("tabungan"),
     Giro: breakdown("giro-nws"),
     Deposito: breakdown("deposito-nws"),
@@ -56,40 +55,6 @@ const DPK_SOURCES = {
 function previousMonth(date) {
   const [year, month] = date.split("-").map(Number);
   return month === 1 ? `${year - 1}-12` : `${year}-${String(month - 1).padStart(2, "0")}`;
-}
-
-function nextDay(date) {
-  const day = new Date(`${date}T00:00:00Z`);
-  day.setUTCDate(day.getUTCDate() + 1);
-  return day.toISOString().slice(0, 10);
-}
-
-function getUpdatedAt(uko) {
-  return uko.updatedAt ?? `${nextDay(uko.dataAsOf.slice(0, 10))}${UPDATE_TIME}`;
-}
-
-function getUnitType(name) {
-  return UNIT_TYPES.find(({ prefix }) => name.toUpperCase().startsWith(prefix))?.type ?? "UNIT";
-}
-
-function getMetric(alertId) {
-  return alertId.split("-")[0];
-}
-
-function worstLevel(alerts, metric) {
-  return alerts
-    .filter((alert) => alert.metric === metric)
-    .reduce((worst, alert) => (getStatus(alert.level).rank > getStatus(worst).rank ? alert.level : worst), "normal");
-}
-
-function toAlerts(alerts) {
-  return alerts.map((alert) => ({
-    id: alert.id,
-    metric: getMetric(alert.id),
-    level: SEVERITY_LEVEL[alert.severity] ?? "normal",
-    title: alert.title,
-    description: alert.description,
-  }));
 }
 
 function toPeriods(details) {
@@ -164,11 +129,11 @@ export function toUkoDashboard(details, placeholder = UKO_PLACEHOLDER) {
   const alerts = toAlerts(base.alerts);
   const dataDate = base.uko.dataAsOf.slice(0, 10);
   const type = getUnitType(base.uko.name);
-  const hasLoans = type !== "KANTOR KAS";
+  const hasLoans = unitHasLoans(base.uko.name);
   const datesByPeriod = Object.fromEntries(PERIOD_IDS.map((id) => [id, dpkTotal(details[id]).map((point) => point.date)]));
-  const dpkKpi = (id) => details[id].kpis.find((kpi) => kpi.id === "dpk");
+  const dpkKpi = (id) => getDpkKpi(details[id]);
   const { totalOs, ckpn } = placeholder.kpis;
-  const scale = dpkKpi("7d").value / placeholder.referenceDpk;
+  const scale = getPlaceholderScale(base, placeholder);
   const scaleChart = (source) => placeholderChart(source, datesByPeriod, scale);
 
   return {
@@ -184,7 +149,7 @@ export function toUkoDashboard(details, placeholder = UKO_PLACEHOLDER) {
       updatedAt: getUpdatedAt(base.uko),
     },
     status: {
-      level: SEVERITY_LEVEL[base.status.level] ?? "normal",
+      level: toLevel(base.status.level),
       activeAlerts: base.status.activeAlerts,
     },
     alerts,
@@ -199,7 +164,7 @@ export function toUkoDashboard(details, placeholder = UKO_PLACEHOLDER) {
       totalOs: {
         ...totalOs,
         value: totalOs.value * scale,
-        target: totalOs.target * scale,
+        target: null,
         status: worstLevel(alerts, "kredit"),
         risks: totalOs.risks.map(({ metric, ...risk }) => ({ ...risk, value: null, status: worstLevel(alerts, metric) })),
       },
@@ -223,7 +188,7 @@ export function toUkoDashboard(details, placeholder = UKO_PLACEHOLDER) {
 
 export function toConditionSummary(detail) {
   const alerts = toAlerts(detail.alerts);
-  const hasLoans = getUnitType(detail.uko.name) !== "KANTOR KAS";
+  const hasLoans = unitHasLoans(detail.uko.name);
   const [top, ...rest] = sortByStatus(alerts.filter((alert) => isActionable(alert.level)));
   const notes = [...rest, ...alerts.filter((alert) => !isActionable(alert.level))];
   const safe = SUMMARY_METRICS.filter((metric) => (hasLoans || !metric.needsLoans) && !alerts.some((alert) => alert.metric === metric.id));
