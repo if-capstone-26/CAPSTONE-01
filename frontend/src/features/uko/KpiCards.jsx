@@ -121,7 +121,7 @@ function RiskText({ risk, separator }) {
     <span className={`inline-flex items-center gap-1 ${status.text} ${problem ? "font-medium" : ""}`}>
       {separator && <span className="text-slate-400">·</span>}
       {problem && <Icon size={12} aria-hidden="true" />}
-      {risk.id} {formatPercentFlexible(risk.value)} (maks {formatPercentFlexible(risk.max)})
+      {risk.id} {risk.value == null ? "menunggu data" : formatPercentFlexible(risk.value)} (maks {formatPercentFlexible(risk.max)})
     </span>
   );
 }

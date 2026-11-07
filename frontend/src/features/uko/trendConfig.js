@@ -62,6 +62,7 @@ export function buildTrend({ charts, periodId, selection, hasCorporateFunds }) {
 }
 
 function finish(source, periodId, config) {
+  if (!source) return { ...config, target: null, axis: null, points: [] };
   const slice = source.periods[periodId];
   return {
     ...config,

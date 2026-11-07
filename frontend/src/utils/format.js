@@ -62,6 +62,33 @@ export function formatPointLabel(date) {
   return day ? `${Number(day)} ${monthLabel}` : monthLabel;
 }
 
+const MONTH_LONG = [
+  "Januari",
+  "Februari",
+  "Maret",
+  "April",
+  "Mei",
+  "Juni",
+  "Juli",
+  "Agustus",
+  "September",
+  "Oktober",
+  "November",
+  "Desember",
+];
+
+export function formatMonthName(date) {
+  return MONTH_LONG[Number(date.slice(5, 7)) - 1];
+}
+
+export function formatDateRange(start, end) {
+  const [startYear, startMonth, startDay] = start.split("-");
+  const [endYear, endMonth] = end.split("-");
+  if (!startDay) return `${MONTH_SHORT[Number(startMonth) - 1]} – ${MONTH_SHORT[Number(endMonth) - 1]} ${endYear}`;
+  if (startYear === endYear && startMonth === endMonth) return `${Number(startDay)} – ${formatPointLabel(end)}`;
+  return `${formatPointLabel(start)} – ${formatPointLabel(end)}`;
+}
+
 export function formatDate(date) {
   const [year, month, day] = date.slice(0, 10).split("-");
   return `${Number(day)} ${MONTH_SHORT[Number(month) - 1]} ${year}`;

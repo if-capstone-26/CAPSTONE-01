@@ -1,8 +1,23 @@
 # Format data dashboard UKO untuk backend
 
-Untuk sekarang, dashboard UKO di frontend (issue #55) masih pakai data contoh dari `frontend/src/mocks/ukoDashboard.js`, isinya disamakan dengan desain Figma. Data pengguna (`GET /me`) dan rekomendasi (`/recommendations/...`) sudah ambil dari backend.
+Sejak PR #61, dashboard UKO di frontend (issue #55) sudah ambil data dari `GET /uko/:code` untuk periode `7d`, `mtd`, dan `ytd`. Yang dipakai dari backend: nama unit, area, region, tanggal data, status, peringatan EWS, kartu DPK, grafik DPK IWS, dan rincian DPK (`dpkBreakdown`). Grafik DPK NWS Total dihitung di frontend dari Tabungan + Giro NWS + Deposito NWS.
 
-Nanti kalau backend sudah kirim data dengan format di bawah ini, di frontend tinggal ganti fungsi `getUkoDashboard` dan `getConditionSummary` di `frontend/src/services/ukoService.js`.
+Bagian yang belum ada datanya di backend diatur seperti ini supaya angkanya tetap masuk akal:
+- Total OS, grafik pinjaman, dan CKPN masih pakai data contoh dari `frontend/src/mocks/ukoDashboard.js`. Nilainya disesuaikan dengan besar DPK unit, dan tanggal grafiknya mengikuti tanggal data DPK.
+- KOL2, NPL, dan rasio keuangan (COF, COC, CIR, BOPO) ditulis "Menunggu data", karena angka contohnya bisa bertabrakan dengan angka di teks peringatan EWS.
+- Ringkasan kondisi disusun dari peringatan EWS yang aktif.
+
+Penggabungannya ada di `frontend/src/services/ukoDashboardMapper.js`.
+
+## Catatan untuk backend: waktu "Diperbarui"
+
+Di header dashboard ada teks "Data 31 Okt 2026 · Diperbarui 1 Nov 2026, 06:00 WIB". Sekarang `GET /uko/:code` cuma kirim `uko.dataAsOf`, isinya tanggal data terakhir di CSV ditambah jam 06:00 (contohnya `2026-10-31T06:00:00+07:00`). Kalau nilai ini dipakai untuk "Diperbarui" juga, hasilnya jadi aneh: data 31 Okt seolah sudah diperbarui jam 6 pagi di hari yang sama.
+
+Jadi untuk sementara frontend menghitung sendiri waktu "Diperbarui", yaitu besok pagi jam 06:00 setelah tanggal data, mengikuti pola di desain Figma (data H-1, diproses pagi berikutnya). Waktu ini belum tentu sama dengan waktu proses yang sebenarnya.
+
+Usulan: backend menambahkan `uko.updatedAt` berisi waktu data terakhir benar-benar diproses, misalnya waktu job EWS terakhir selesai, dalam format ISO seperti `2026-11-01T06:12:00+07:00`. Kalau field ini sudah dikirim, frontend otomatis memakainya dan tidak menghitung sendiri lagi.
+
+Nanti kalau backend sudah kirim semua data dengan format di bawah ini, di frontend tinggal ganti fungsi `getUkoDashboard` dan `getConditionSummary` di `frontend/src/services/ukoService.js`.
 
 ## Data dashboard
 
@@ -11,12 +26,12 @@ Usulan endpoint: `GET /uko/:code/dashboard`
 ```json
 {
   "unit": {
-    "code": "UKO001", "name": "BRI Unit Kediri Kota", "type": "UNIT",
-    "area": "Area Kediri", "region": "Regional Jatim",
+    "code": "1005", "name": "UNIT Medan 1 1 2", "type": "UNIT",
+    "area": "Area Medan 1", "region": "Region 1 (Sumatera Utara)",
     "hasLoans": true,
     "hasCorporateFunds": true,
-    "dataDate": "2026-09-08",
-    "updatedAt": "2026-09-09T06:00:00+07:00"
+    "dataDate": "2026-10-31",
+    "updatedAt": "2026-11-01T06:00:00+07:00"
   },
   "status": { "level": "kritis", "activeAlerts": 3 },
   "alerts": [
@@ -60,7 +75,7 @@ Penjelasan tiap bagian:
 - `unit.hasLoans` diisi `false` untuk Kantor Kas, karena Kantor Kas tidak punya OS, KOL2, NPL, CKPN, dan COC.
 - `unit.hasCorporateFunds` diisi `false` kalau DPK IWS sama dengan DPK NWS (Kantor Kas). Kalau begitu, `charts.dpk` cukup berisi satu jenis saja.
 - `unit.dataDate` adalah tanggal posisi data, yaitu H-1.
-- `status.level` dan `level` di `alerts` isinya `kritis`, `peringatan`, atau `normal`. Status ini dihitung di backend.
+- `status.level` dan `level` di `alerts` isinya `kritis`, `peringatan`, atau `normal`. Status ini dihitung di backend. Dari `GET /uko/:code` sekarang isinya `critical`, `warning`, dan `info`, jadi di frontend diterjemahkan dulu ke `kritis`, `peringatan`, dan `normal`.
 - Setiap grafik di `charts` isinya `unit` (`rupiah` atau `percent`), `target` (angka, atau null kalau tidak ada), dan `periods` untuk `7d`, `mtd`, dan `ytd`. Tiap periode berisi `axis` (nilai minimum dan maksimum sumbu Y) dan `points`, contohnya `{ "date": "2026-09-02", "value": 1610000000, "anomaly": false }`. Untuk tahun berjalan, tanggalnya pakai format bulan seperti `"2026-01"` (posisi akhir bulan).
 - `charts.loan` ditambah `"Small"` untuk KC dan KCP.
 - Di `charts.risk`, `target` adalah batas maksimum dalam persen.
@@ -89,7 +104,7 @@ Usulan endpoint: `GET /uko/:code/summary`
 Ini untuk badge angka di lonceng dan pop-up yang muncul sendiri waktu dashboard dibuka. Rencananya disimpan per pengguna di backend. Karena API-nya belum ada, untuk sementara frontend menyimpannya di localStorage browser (`frontend/src/services/alertSeenService.js`).
 
 Usulan API:
-- `GET /alerts/seen?unit=UKO001`, hasilnya daftar peringatan yang sudah dilihat, contohnya `["dpk-iws:kritis", "dpk-nws:kritis", "total-os:peringatan"]`.
-- `POST /alerts/seen` dengan isi `{ "unit": "UKO001", "keys": [...] }`. Dipanggil waktu lonceng diklik atau pop-up ditutup.
+- `GET /alerts/seen?unit=1005`, hasilnya daftar peringatan yang sudah dilihat, contohnya `["dpk-iws:kritis", "dpk-nws:kritis", "total-os:peringatan"]`.
+- `POST /alerts/seen` dengan isi `{ "unit": "1005", "keys": [...] }`. Dipanggil waktu lonceng diklik atau pop-up ditutup.
 
 Badge dan pop-up hanya muncul kalau ada peringatan aktif yang belum ada di daftar itu, misalnya ada metrik yang baru bermasalah atau statusnya semakin parah (dari Peringatan jadi Kritis).

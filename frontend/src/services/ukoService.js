@@ -1,29 +1,21 @@
 import { ApiError, apiFetch } from "./api";
-import { UKO_DASHBOARDS } from "../mocks/ukoDashboard";
+import { PERIOD_IDS, toConditionSummary, toUkoDashboard } from "./ukoDashboardMapper";
 
 export function getCurrentUser() {
   return apiFetch("/me");
 }
 
-const MOCK_DELAY_MS = 300;
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-function findDashboard(code) {
-  const dashboard = UKO_DASHBOARDS[code?.toUpperCase()];
-  if (!dashboard) throw new ApiError(404, "Data dashboard unit ini belum tersedia");
-  return dashboard;
+function getUkoDetail(code, periodId) {
+  return apiFetch(`/uko/${encodeURIComponent(code)}?period=${periodId}`);
 }
 
 export async function getUkoDashboard(code) {
-  await wait(MOCK_DELAY_MS);
-  const dashboard = { ...findDashboard(code) };
-  delete dashboard.summary;
-  return dashboard;
+  const details = await Promise.all(PERIOD_IDS.map((periodId) => getUkoDetail(code, periodId)));
+  return toUkoDashboard(Object.fromEntries(PERIOD_IDS.map((periodId, index) => [periodId, details[index]])));
 }
 
 export async function getConditionSummary(code) {
-  await wait(MOCK_DELAY_MS * 2);
-  return findDashboard(code).summary;
+  return toConditionSummary(await getUkoDetail(code, PERIOD_IDS[0]));
 }
 
 export async function getRecommendations() {

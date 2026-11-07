@@ -63,18 +63,24 @@ export default function TrendPanel({ charts, period, selection, onChange, hasCor
       )}
 
       <div className="mt-4">
-        <LineTrendChart
-          title={trend.title}
-          points={trend.points}
-          axis={trend.axis}
-          target={trend.target}
-          targetLabel={trend.targetLabel}
-          higherIsBetter={trend.higherIsBetter}
-          color={trend.color}
-          singleLegendLabel={trend.singleLegendLabel}
-          formatTick={trend.formatTick}
-          formatValue={trend.formatValue}
-        />
+        {trend.points.length ? (
+          <LineTrendChart
+            title={trend.title}
+            points={trend.points}
+            axis={trend.axis}
+            target={trend.target}
+            targetLabel={trend.targetLabel}
+            higherIsBetter={trend.higherIsBetter}
+            color={trend.color}
+            singleLegendLabel={trend.singleLegendLabel}
+            formatTick={trend.formatTick}
+            formatValue={trend.formatValue}
+          />
+        ) : (
+          <p className="flex h-56 items-center justify-center rounded-lg bg-slate-50 text-sm text-slate-500">
+            Data {selection.loanSub} belum tersedia.
+          </p>
+        )}
       </div>
     </section>
   );

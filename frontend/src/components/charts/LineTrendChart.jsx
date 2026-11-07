@@ -12,6 +12,7 @@ const TICKS = 5;
 const RING = "#1d293d";
 const GRID = "#e2e8f0";
 const TARGET = "#90a1b9";
+const MIN_LABEL_GAP = 56;
 
 export default function LineTrendChart({
   title,
@@ -38,6 +39,8 @@ export default function LineTrendChart({
     index === 0 ? null : getMove(points[index - 1].value, point.value, higherIsBetter)
   );
   const strokeFor = (move) => color ?? (move ? MOVE_STROKE[move] : MOVE_STROKE.same);
+  const labelEvery = step ? Math.max(1, Math.ceil(MIN_LABEL_GAP / step)) : 1;
+  const showLabel = (index) => (points.length - 1 - index) % labelEvery === 0;
   const ticks = Array.from({ length: TICKS }, (_, index) => min + ((max - min) * index) / (TICKS - 1));
 
   function handleMove(event) {
@@ -71,11 +74,13 @@ export default function LineTrendChart({
             </g>
           ))}
 
-          {points.map((point, index) => (
-            <text key={point.label} x={x(index)} y={PLOT_BOTTOM + 18} textAnchor="middle" className="fill-slate-500 text-xs">
-              {point.label}
-            </text>
-          ))}
+          {points.map((point, index) =>
+            showLabel(index) ? (
+              <text key={point.label} x={x(index)} y={PLOT_BOTTOM + 18} textAnchor="middle" className="fill-slate-500 text-xs">
+                {point.label}
+              </text>
+            ) : null
+          )}
 
           {target != null && target >= min && target <= max && (
             <line x1={PLOT_LEFT} x2={plotRight} y1={y(target)} y2={y(target)} stroke={TARGET} strokeDasharray="4 4" />
