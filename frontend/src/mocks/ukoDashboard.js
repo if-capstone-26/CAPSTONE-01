@@ -12,6 +12,7 @@ function series({ unit, mtd, ytd, axis }) {
 
 export const UKO_PLACEHOLDER = {
   referenceDpk: M(1.42),
+  smallShareOfMikro: 0.3,
   kpis: {
     totalOs: {
       value: M(1.03),

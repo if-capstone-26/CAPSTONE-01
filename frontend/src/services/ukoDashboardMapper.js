@@ -95,6 +95,19 @@ function placeholderChart(source, datesByPeriod, scale) {
   return { unit: source.unit, target, periods };
 }
 
+const SMALL_SEGMENT_TYPES = new Set(["KCP", "CABANG"]);
+
+function shareOf(source, share) {
+  return { ...source, values: mapValues(source.values, (values) => values.map((value) => value * share)) };
+}
+
+function loanSources(placeholder, type) {
+  const { Total, Mikro, Konsumer } = placeholder.charts.loan;
+  if (!SMALL_SEGMENT_TYPES.has(type)) return { Total, Mikro, Konsumer };
+  const share = placeholder.smallShareOfMikro;
+  return { Total, Mikro: shareOf(Mikro, 1 - share), Small: shareOf(Mikro, share), Konsumer };
+}
+
 function mapValues(object, transform) {
   return Object.fromEntries(Object.entries(object).map(([key, value]) => [key, transform(value)]));
 }
@@ -177,7 +190,7 @@ export function toUkoDashboard(details, placeholder = UKO_PLACEHOLDER) {
     },
     charts: {
       dpk: mapValues(DPK_SOURCES, (products) => mapValues(products, (pick) => realChart(details, pick))),
-      loan: mapValues(placeholder.charts.loan, scaleChart),
+      loan: mapValues(loanSources(placeholder, type), scaleChart),
       risk: Object.fromEntries(totalOs.risks.map((risk) => [risk.id, null])),
       ckpn: scaleChart(placeholder.charts.ckpn),
     },

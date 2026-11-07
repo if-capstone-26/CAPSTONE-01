@@ -3,7 +3,7 @@
 Sejak PR #61, dashboard UKO di frontend (issue #55) sudah ambil data dari `GET /uko/:code` untuk periode `7d`, `mtd`, dan `ytd`. Yang dipakai dari backend: nama unit, area, region, tanggal data, status, peringatan EWS, kartu DPK, grafik DPK IWS, dan rincian DPK (`dpkBreakdown`). Grafik DPK NWS Total dihitung di frontend dari Tabungan + Giro NWS + Deposito NWS.
 
 Bagian yang belum ada datanya di backend diatur seperti ini supaya angkanya tetap masuk akal:
-- Total OS, grafik pinjaman, dan CKPN masih pakai data contoh dari `frontend/src/mocks/ukoDashboard.js`. Nilainya disesuaikan dengan besar DPK unit, dan tanggal grafiknya mengikuti tanggal data DPK.
+- Total OS, grafik pinjaman, dan CKPN masih pakai data contoh dari `frontend/src/mocks/ukoDashboard.js`. Nilainya disesuaikan dengan besar DPK unit, dan tanggal grafiknya mengikuti tanggal data DPK. Untuk KC dan KCP, grafik pinjaman punya chip Small (sesuai rekaman 26 Okt). Datanya juga contoh, diambil 30% dari OS Mikro supaya Total OS tetap sama.
 - KOL2, NPL, dan rasio keuangan (COF, COC, CIR, BOPO) ditulis "Menunggu data", karena angka contohnya bisa bertabrakan dengan angka di teks peringatan EWS.
 - Ringkasan kondisi disusun dari peringatan EWS yang aktif.
 
@@ -140,3 +140,13 @@ Usulan endpoint supaya tidak perlu banyak request: `GET /area/:code/dashboard`
 ```
 
 Untuk Kantor Kas, `hasLoans` diisi `false`, lalu `totalOs`, `kol2`, `npl`, dan `ckpn` diisi `null`. Jumlah di "Kinerja gabungan" bisa dihitung di frontend dari daftar unit ini.
+
+## Drill-down dari dashboard Area (issue #49)
+
+Pimpinan Area bisa klik kartu unit, baris tabel, atau nama unit di dropdown lonceng untuk membuka detail unit di alamat `/unit/:code` (contohnya `/unit/1005`). Halaman ini memakai komponen dashboard UKO yang sama, dalam mode lihat saja.
+
+Data yang dipakai:
+- `GET /uko/:code?period=7d|mtd|ytd`, sama seperti dashboard UKO. Kalau backend membalas 403, frontend menampilkan "Anda tidak memiliki akses ke unit kerja ini". Kalau 404, frontend menampilkan "Data dashboard unit ini belum tersedia".
+- `GET /selections?ukoCode=:code` untuk bagian "Tindakan yang dipilih Pimpinan UKO". Frontend mengambil pilihan dari run terbaru, lalu menampilkan nama pemilih dan waktunya.
+
+Yang belum bisa ditampilkan: kalimat "N rekomendasi lain tidak dipilih" di desain Figma, karena Pimpinan Area belum bisa membaca isi run rekomendasi milik unit (endpoint `/recommendations/runs/:id` hanya untuk Pimpinan UKO). Kalau nanti `GET /selections` ikut mengirim jumlah item di run itu, kalimat ini bisa ditambahkan.
