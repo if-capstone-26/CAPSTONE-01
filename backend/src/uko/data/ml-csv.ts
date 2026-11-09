@@ -71,6 +71,13 @@ export function readOffices(dir: string): MlOffice[] {
     }));
 }
 
+function toDays(row: Record<string, string>): DailyValue[] {
+  return Object.keys(row)
+    .filter((column) => DATE_COLUMN.test(column))
+    .sort()
+    .map((date) => ({ date, value: Number(row[date]) }));
+}
+
 /** Reads a wide daily table as a date-ordered series per office code. */
 export function readDailySeries(
   dir: string,
@@ -78,13 +85,22 @@ export function readDailySeries(
 ): Map<string, DailyValue[]> {
   const series = new Map<string, DailyValue[]>();
   for (const row of readCsv(dir, relative)) {
-    const days = Object.keys(row)
-      .filter((column) => DATE_COLUMN.test(column))
-      .sort();
-    series.set(
-      row['Kode uker'],
-      days.map((date) => ({ date, value: Number(row[date]) })),
-    );
+    series.set(row['Kode uker'], toDays(row));
+  }
+  return series;
+}
+
+/** Reads a long daily table with one row per office and indicator; missing values become NaN. */
+export function readIndicatorSeries(
+  dir: string,
+  relative: string,
+  indicatorColumn: string,
+): Map<string, Map<string, DailyValue[]>> {
+  const series = new Map<string, Map<string, DailyValue[]>>();
+  for (const row of readCsv(dir, relative)) {
+    const code = row['Kode uker'];
+    if (!series.has(code)) series.set(code, new Map());
+    series.get(code)!.set(row[indicatorColumn], toDays(row));
   }
   return series;
 }
