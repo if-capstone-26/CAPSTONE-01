@@ -1,31 +1,34 @@
 import { isActionable, sortByStatus } from "../utils/status";
 import {
   dpkNwsTotal,
-  estimateLoanFigures,
   getDpkKpi,
+  getKpi,
   getUnitTypeLabel,
   getUpdatedAt,
+  hasLending,
+  riskLevel,
   toAlerts,
   toLevel,
-  unitHasLoans,
   worstLevel,
 } from "./ukoDetail";
 
-const RISK_LIMITS = { kol2: 5, npl: 3 };
+const RISK_IDS = ["kol2", "npl"];
 
 function metric(value, level = "normal", target = null) {
   return { value, target, level };
 }
 
-function riskMetric(alerts, id) {
-  return { value: null, max: RISK_LIMITS[id], level: worstLevel(alerts, id) };
+function riskMetric(alerts, kpi) {
+  return { value: kpi.value, max: kpi.targetMax, level: riskLevel(alerts, kpi) };
 }
 
+/** Maps one unit's detail to the area card and table row; loan fields are null without lending. */
 export function toAreaUnit(detail) {
   const alerts = toAlerts(detail.alerts);
   const active = sortByStatus(alerts.filter((alert) => isActionable(alert.level)));
-  const hasLoans = unitHasLoans(detail.uko.name);
-  const loans = estimateLoanFigures(detail);
+  const hasLoans = hasLending(detail);
+  const dpk = getDpkKpi(detail);
+  const ckpn = hasLoans ? getKpi(detail, "ckpn") : null;
 
   return {
     code: detail.uko.code,
@@ -36,12 +39,12 @@ export function toAreaUnit(detail) {
     alerts: active,
     dataAsOf: detail.uko.dataAsOf,
     updatedAt: getUpdatedAt(detail.uko),
-    dpkIws: metric(getDpkKpi(detail).value, worstLevel(alerts, "dpk"), getDpkKpi(detail).target ?? null),
+    dpkIws: metric(dpk.value, worstLevel(alerts, "dpk"), dpk.target ?? null),
     dpkNws: metric(dpkNwsTotal(detail).at(-1)?.value ?? 0),
-    totalOs: hasLoans ? metric(loans.totalOs, worstLevel(alerts, "kredit")) : null,
-    kol2: hasLoans ? riskMetric(alerts, "kol2") : null,
-    npl: hasLoans ? riskMetric(alerts, "npl") : null,
-    ckpn: hasLoans ? { value: loans.ckpn, change: loans.ckpnChange } : null,
+    totalOs: hasLoans ? metric(getKpi(detail, "kredit").value, worstLevel(alerts, "kredit")) : null,
+    kol2: hasLoans ? riskMetric(alerts, getKpi(detail, "kol2")) : null,
+    npl: hasLoans ? riskMetric(alerts, getKpi(detail, "npl")) : null,
+    ckpn: ckpn ? { value: ckpn.value, change: ckpn.change } : null,
   };
 }
 
@@ -51,6 +54,14 @@ function sum(units, pick) {
 
 function sumTarget(units, pick) {
   return units.every((unit) => pick(unit).target != null) ? sum(units, (unit) => pick(unit).target) : null;
+}
+
+/** Area-wide risk ratio: each unit's ratio weighted by its Total OS. */
+function weightedRisk(loanUnits, id) {
+  const os = sum(loanUnits, (unit) => unit.totalOs.value);
+  const max = loanUnits[0]?.[id].max ?? null;
+  if (!os) return { value: null, max };
+  return { value: sum(loanUnits, (unit) => unit[id].value * unit.totalOs.value) / os, max };
 }
 
 function latest(units, pick) {
@@ -77,8 +88,7 @@ export function toAreaDashboard(user, details) {
       dpkIws: { value: sum(units, (unit) => unit.dpkIws.value), target: sumTarget(units, (unit) => unit.dpkIws) },
       dpkNws: { value: sum(units, (unit) => unit.dpkNws.value), target: sumTarget(units, (unit) => unit.dpkNws) },
       totalOs: { value: sum(loanUnits, (unit) => unit.totalOs.value), target: sumTarget(loanUnits, (unit) => unit.totalOs) },
-      kol2: { value: null, max: RISK_LIMITS.kol2 },
-      npl: { value: null, max: RISK_LIMITS.npl },
+      ...Object.fromEntries(RISK_IDS.map((id) => [id, weightedRisk(loanUnits, id)])),
       ckpn: { value: sum(loanUnits, (unit) => unit.ckpn.value), change: sum(loanUnits, (unit) => unit.ckpn.change) },
     },
     units,

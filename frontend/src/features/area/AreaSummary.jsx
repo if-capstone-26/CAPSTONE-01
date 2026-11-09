@@ -62,7 +62,9 @@ function LoanQualityCard({ kol2, npl }) {
         <RiskValue label="KOL2" item={kol2} />
         <RiskValue label="NPL" item={npl} className="pl-4" />
       </div>
-      <p className="mt-1 text-xs text-slate-500">Menunggu data</p>
+      <p className="mt-1 text-xs text-slate-500">
+        {kol2.value == null ? "Menunggu data" : "Rasio terhadap Total OS gabungan"}
+      </p>
     </SummaryCard>
   );
 }

@@ -1,5 +1,5 @@
 export type Unit = 'percent' | 'rupiah';
-export type ChangeUnit = 'pp' | 'percent';
+export type ChangeUnit = 'pp' | 'percent' | 'rupiah';
 export type Severity = 'info' | 'warning' | 'critical';
 
 export interface UkoSummary {
@@ -8,11 +8,6 @@ export interface UkoSummary {
   area: string;
   region: string;
   dataAsOf: string;
-}
-
-export interface UkoUser {
-  name: string;
-  role: string;
 }
 
 export interface PeriodOption {
@@ -66,58 +61,39 @@ export interface Trend {
   points: TrendPoint[];
 }
 
-export interface ProductItem {
-  id: string;
-  name: string;
-  actual: number;
-  target: number;
-}
-
-export interface ProductGroup {
-  id: string;
-  label: string;
-  subtotalLabel: string;
-  items: ProductItem[];
-}
-
-export interface Analysis {
-  generatedAt: string;
-  rootCause: string;
-  attention: string;
-  actions: string[];
-}
-
 export interface UkoDetail {
   uko: UkoSummary;
-  user: UkoUser;
   period: Period;
   status: UkoStatus;
   alerts: Alert[];
   kpis: Kpi[];
-  defaultTrend: string;
   trends: Record<string, Trend>;
   dpkBreakdown: Record<string, Trend>;
-  productGroups: ProductGroup[];
-  analysis: Analysis;
+  loanBreakdown: Record<string, Trend>;
+  ratios: Ratio[];
+}
+
+/** A financial ratio in percent with its change in percentage points; null when not applicable. */
+export interface Ratio {
+  id: string;
+  label: string;
+  value: number | null;
+  change: number | null;
 }
 
 /** The slice of a UKO's data that changes with the selected period. */
 export interface UkoPeriodSlice {
   period: Period;
   kpis: Kpi[];
-  defaultTrend: string;
   trends: Record<string, Trend>;
   dpkBreakdown?: Record<string, Trend>;
+  loanBreakdown?: Record<string, Trend>;
+  ratios?: Ratio[];
 }
 
-/** Full stored record for one UKO: fields shared across periods plus a slice per period id. */
+/** Full stored record for one UKO: its summary plus a slice per period id. */
 export interface UkoRecord {
   uko: UkoSummary;
-  user: UkoUser;
-  status: UkoStatus;
-  alerts: Alert[];
-  productGroups: ProductGroup[];
-  analysis: Analysis;
   defaultPeriod: string;
   periods: Record<string, UkoPeriodSlice>;
 }

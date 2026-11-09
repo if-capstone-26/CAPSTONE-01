@@ -115,7 +115,7 @@ Dashboard Area untuk Pimpinan Area (contohnya Agus Pratama, Area Medan 1) sekara
 1. `GET /uko` untuk daftar unit kerja di wilayah pengguna.
 2. `GET /uko/:code?period=7d` untuk setiap unit, jadi ada satu request per unit (16 request untuk Area Medan 1).
 
-Yang dipakai dari tiap unit: nama, kode, status, peringatan EWS, DPK IWS (kartu DPK), dan DPK NWS (Tabungan + Giro NWS + Deposito NWS dari `dpkBreakdown`). Total OS dan CKPN masih data contoh yang diskalakan dari DPK, sama seperti di dashboard UKO. KOL2 dan NPL ditulis "menunggu data". Karena target RKAP belum ada, kartu dan tabel menampilkan nilai nominal, dan urutan "Pencapaian RKAP terendah" disembunyikan dulu. Kalau target sudah dikirim, persen capaian dan urutan itu otomatis muncul lagi.
+Yang dipakai dari tiap unit: nama, kode, status, peringatan EWS, DPK IWS (kartu DPK), dan DPK NWS (Tabungan + Giro NWS + Deposito NWS dari `dpkBreakdown`). Total OS, KOL2, NPL, dan CKPN diambil dari KPI `kredit`, `kol2`, `npl`, dan `ckpn` (data `ml/data`), sama seperti di dashboard UKO. Unit tanpa KPI `kredit` dianggap tidak menyalurkan pinjaman. KOL2 dan NPL gabungan dihitung sebagai rata-rata tertimbang dengan Total OS tiap unit. Karena target RKAP belum ada, kartu dan tabel menampilkan nilai nominal, dan urutan "Pencapaian RKAP terendah" disembunyikan dulu. Kalau target sudah dikirim, persen capaian dan urutan itu otomatis muncul lagi.
 
 Penggabungannya ada di `frontend/src/services/areaDashboardMapper.js`.
 
