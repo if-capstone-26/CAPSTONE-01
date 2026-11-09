@@ -152,6 +152,19 @@ shows only while it holds on the latest data date, so it clears by itself on rec
 remain as red dots on the chart. CKPN `band` alerts are dropped on days CoC alerts too. GARCH fits
 differ slightly between operating systems, so `regime` counts can vary by a few alerts; other rules do not.
 
+## Exploratory data analysis
+
+`notebooks/eda.ipynb` explores every dataset (structure, data quality, DPK, loans, ratios, rates, seasonality,
+time-series properties, hierarchy correlation, scenarios, outliers) and ends with modelling implications.
+`reports/eda_summary.md` summarises the findings; the figures are written to `reports/eda/figures/`.
+The logic lives in `scripts/eda/` so it can be reused; the notebook only calls it and explains the results.
+It uses `requirements-eda.txt` (not needed by Docker). From the repo root:
+
+```bash
+pip install -r ml/requirements-eda.txt
+jupyter nbconvert --to notebook --execute --inplace ml/notebooks/eda.ipynb   # or open it in VS Code / Jupyter
+```
+
 ## Code layout
 
 ```
@@ -175,7 +188,13 @@ scripts/
     ├── datasets.py        # simulation -> published tables
     ├── validation.py      # checks & statistics
     └── report.py          # Markdown report
-tests/test_datagen.py
+scripts/eda/
+├── data.py                # wide CSV -> date x office frames, NaN before opening
+├── stats.py               # descriptive stats, returns, ACF, ADF, hierarchy correlation, outliers
+├── analysis.py            # integrity checks, compositions, calendar effects, Kol-2 -> NPL lag, scenarios
+└── plots.py               # chart style, palette, formatters, chart builders
+notebooks/eda.ipynb
+tests/test_datagen.py, tests/test_ews.py, tests/test_eda.py
 ```
 
 Each simulation stage has its own random stream (`datagen.RNG_STREAMS`), so changing one stage does not alter
