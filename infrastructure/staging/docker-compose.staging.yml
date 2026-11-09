@@ -9,6 +9,11 @@ x-logging: &default-logging
 x-database-url: &database-url
   DATABASE_URL: postgresql://${POSTGRES_USER:?Set POSTGRES_USER in /opt/capstone/.env}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in /opt/capstone/.env}@db:5432/${POSTGRES_DB:?Set POSTGRES_DB in /opt/capstone/.env}
 
+# The deploy workflow syncs the repository's ml/data CSVs to /opt/capstone/ml/data.
+# Mount the parent folder so a sync that swaps the data folder is visible to
+# running containers without recreating them.
+x-ml-data-volume: &ml-data-volume ./ml:/ml:ro
+
 services:
   db:
     image: postgres:17-alpine
@@ -32,6 +37,9 @@ services:
     logging: *default-logging
     environment:
       <<: *database-url
+      ML_DATA_DIR: /ml/data
+    volumes:
+      - *ml-data-volume
     depends_on:
       db:
         condition: service_healthy
@@ -47,6 +55,9 @@ services:
       PORT: "3000"
       CORS_ORIGIN: https://${STAGING_DOMAIN:?Set STAGING_DOMAIN in /opt/capstone/.env}
       INGEST_API_KEY: ${INGEST_API_KEY:-}
+      ML_DATA_DIR: /ml/data
+    volumes:
+      - *ml-data-volume
     depends_on:
       db:
         condition: service_healthy
