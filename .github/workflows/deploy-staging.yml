@@ -175,6 +175,20 @@ jobs:
             "${STAGING_USER}@${STAGING_HOST}:/opt/capstone/backup.sh"
           ssh "${ssh_args[@]}" "${STAGING_USER}@${STAGING_HOST}" \
             'chmod 750 /opt/capstone/backup.sh'
+          # The seed and backend read the ml/data CSVs at runtime. Extract into a
+          # fresh folder, then swap it in so containers never see a partial copy.
+          tar -C ml -czf - data |
+            ssh "${ssh_args[@]}" "${STAGING_USER}@${STAGING_HOST}" '
+              set -eu
+              cd /opt/capstone
+              mkdir -p ml
+              rm -rf ml/data.new ml/data.old
+              mkdir ml/data.new
+              tar -xzf - -C ml/data.new --strip-components=1
+              chmod -R a+rX ml
+              if [ -d ml/data ]; then mv ml/data ml/data.old; fi
+              mv ml/data.new ml/data
+              rm -rf ml/data.old'
 
       - name: Log in to GHCR on the VPS using this job token
         shell: bash

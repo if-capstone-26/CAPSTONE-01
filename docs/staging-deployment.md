@@ -24,6 +24,8 @@ Pipeline ML di luar VPS ── HTTPS + X-Api-Key ──> /api/ingest/runs
 
 Database, backend, dan frontend tidak menerbitkan port ke host. Hanya proxy yang membuka port TCP 80 dan 443. Volume bernama menyimpan database serta sertifikat Caddy. Migrasi dijalankan oleh service satu kali sebelum backend dimulai.
 
+Seed dan backend membaca CSV dari `ml/data` (daftar UKO serta data DPK, loan, CKPN, dan rasio). Image backend hanya dibangun dari folder `backend/`, jadi setiap deploy menyalin `ml/data` ke `/opt/capstone/ml/data` di VPS. Compose me-mount `/opt/capstone/ml` read-only ke `migrate` dan `backend` dengan `ML_DATA_DIR=/ml/data`. Perubahan CSV di `main` ikut tersalin pada deploy berikutnya; seed ulang diperlukan jika daftar UKO berubah.
+
 ## Prasyarat
 
 - VPS Ubuntu LTS 64-bit dengan KVM, sudo, akses SSH, dan IPv4 publik.
@@ -215,6 +217,18 @@ docker logout ghcr.io
 ```
 
 `docker login` akan meminta token dengan akses `read:packages`. Jangan menaruh token pada command line atau `.env`; logout setelah operasi. Seed menyiapkan data demo dan menampilkan ID user. Jika ID user demo berbeda dari GitHub variable `VITE_USER_ID`, ubah variable tersebut dan jalankan ulang deployment agar frontend dibangun ulang.
+
+Jika database staging masih berisi seed lama (kode UKO tidak sesuai CSV di `ml/data`), ambil backup lalu buat ulang volume database saja. Jangan memakai `docker compose down -v`, karena perintah itu juga menghapus volume sertifikat Caddy:
+
+```bash
+cd /opt/capstone
+/opt/capstone/backup.sh
+docker compose stop
+docker compose rm -f db
+docker volume rm capstone-staging_db_data
+docker compose up -d
+docker compose run --rm migrate npx prisma db seed
+```
 
 Buka `https://<domain-asli>` dan masukkan Basic Auth. `GET /api/health` tidak meminta Basic Auth. `/api/ingest/*` juga melewati Basic Auth agar pipeline ML di luar VPS dapat mengaksesnya, tetapi route ingest tetap memerlukan header `X-Api-Key`.
 
