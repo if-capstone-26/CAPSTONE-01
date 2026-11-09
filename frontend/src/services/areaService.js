@@ -1,12 +1,8 @@
 import { apiFetch } from "./api";
 import { toAreaDashboard } from "./areaDashboardMapper";
 
-const SUMMARY_PERIOD = "7d";
-
+/** Loads the aggregated dashboard of the user's own area; the backend refuses any other area. */
 export async function getAreaDashboard(user) {
-  const summaries = await apiFetch("/uko");
-  const details = await Promise.all(
-    summaries.map((summary) => apiFetch(`/uko/${encodeURIComponent(summary.code)}?period=${SUMMARY_PERIOD}`))
-  );
-  return toAreaDashboard(user, details);
+  if (!user.area) throw new Error("User has no area");
+  return toAreaDashboard(await apiFetch(`/areas/${encodeURIComponent(user.area.code)}`));
 }
