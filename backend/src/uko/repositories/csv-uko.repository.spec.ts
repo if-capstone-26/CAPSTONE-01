@@ -4,6 +4,8 @@ import { parseCsvLine, resolveMlDataDir } from '../data/ml-csv.js';
 import {
   fixtureBalance,
   fixtureDates,
+  fixtureLoan,
+  fixtureRatio,
   writeMlFixture,
 } from '../testing/ml-fixture.js';
 import { CsvUkoRepository } from './csv-uko.repository.js';
@@ -63,10 +65,67 @@ describe('CsvUkoRepository', () => {
     );
   });
 
-  it('keeps placeholder KPIs for metrics without real data yet', async () => {
+  it('serves only KPIs backed by ml/data', async () => {
     const record = await repository.findByCode('1001');
     const ids = record?.periods['7d'].kpis.map((k) => k.id);
-    expect(ids).toEqual(['credit', 'cir', 'ckpn', 'dpk']);
+    expect(ids).toEqual(['dpk', 'kredit', 'kol2', 'npl', 'ckpn']);
+  });
+
+  it('reads total OS and expresses KOL2 and NPL as a share of it', async () => {
+    const record = await repository.findByCode('1001');
+    const last = fixtureDates().length - 1;
+    const kpis = record?.periods['7d'].kpis ?? [];
+    expect(kpis.find((k) => k.id === 'kredit')?.value).toBe(
+      fixtureLoan('1001', last),
+    );
+    expect(kpis.find((k) => k.id === 'kol2')?.value).toBeCloseTo(2);
+    expect(kpis.find((k) => k.id === 'npl')?.value).toBeCloseTo(1);
+    expect(record?.periods['7d'].trends.kol2.target).toBe(5);
+  });
+
+  it('reads each loan segment from its own file', async () => {
+    const record = await repository.findByCode('1001');
+    const segments = record?.periods.ytd.loanBreakdown ?? {};
+    expect(Object.keys(segments)).toEqual([
+      'total',
+      'mikro',
+      'small',
+      'medium',
+      'konsumer',
+    ]);
+    expect(segments.mikro.points.map((p) => p.date)).toEqual([
+      '2026-01',
+      '2026-02',
+      '2026-03',
+    ]);
+  });
+
+  it('compares CKPN with the same day last year', async () => {
+    const record = await repository.findByCode('1001');
+    const ckpn = record?.periods['7d'].kpis.find((k) => k.id === 'ckpn');
+    expect(ckpn?.changeUnit).toBe('rupiah');
+    expect(ckpn?.change).toBe(0);
+  });
+
+  it('leaves out loan metrics for offices without lending', async () => {
+    const record = await repository.findByCode('1002');
+    const slice = record?.periods['7d'];
+    expect(slice?.kpis.map((k) => k.id)).toEqual(['dpk']);
+    expect(slice?.loanBreakdown).toEqual({});
+    expect(slice?.trends.ckpn).toBeUndefined();
+  });
+
+  it('reads ratios in percent with point changes and null when missing', async () => {
+    const record = await repository.findByCode('1002');
+    const last = fixtureDates().length - 1;
+    const ratios = record?.periods['7d'].ratios ?? [];
+    const cof = ratios.find((r) => r.id === 'cof');
+    expect(cof?.value).toBeCloseTo(fixtureRatio('COF (%)', last) * 100, 4);
+    expect(cof?.change).toBeCloseTo(0.07, 4);
+    expect(ratios.find((r) => r.id === 'coc')).toMatchObject({
+      value: null,
+      change: null,
+    });
   });
 });
 

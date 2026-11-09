@@ -9,17 +9,6 @@ export function sumSeries(...lists) {
   }));
 }
 
-export function resample(values, dates) {
-  if (dates.length === 1) return [{ date: dates[0], value: values.at(-1), anomaly: false }];
-  return dates.map((date, index) => {
-    const position = (index / (dates.length - 1)) * (values.length - 1);
-    const lower = Math.floor(position);
-    const upper = Math.min(values.length - 1, lower + 1);
-    const ratio = position - lower;
-    return { date, value: values[lower] + (values[upper] - values[lower]) * ratio, anomaly: false };
-  });
-}
-
 function niceStep(rawStep) {
   const magnitude = 10 ** Math.floor(Math.log10(rawStep));
   return NICE_FACTORS.find((factor) => factor * magnitude >= rawStep) * magnitude;
