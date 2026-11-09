@@ -4,6 +4,7 @@ import {
   Trend,
   TrendPoint,
   UkoPeriodSlice,
+  Unit,
 } from '../uko.types.js';
 import { DailyValue } from './ml-csv.js';
 
@@ -23,12 +24,12 @@ const MONTHS = [
 ];
 const WEEK_DAYS = 7;
 
-interface DpkWindow {
+export interface SeriesWindow {
   days: DailyValue[];
   baseline: DailyValue | undefined;
   rangeLabel: string;
   compareLabel: string;
-  title: string;
+  density: 'harian' | 'bulanan';
 }
 
 function monthLabel(date: string): string {
@@ -46,7 +47,7 @@ function lastOfEachMonth(days: DailyValue[]): DailyValue[] {
 }
 
 /** Picks the days shown and the comparison point for a period id. */
-function windowFor(periodId: string, days: DailyValue[]): DpkWindow {
+export function windowFor(periodId: string, days: DailyValue[]): SeriesWindow {
   const latest = days[days.length - 1];
   const month = latest.date.slice(0, 7);
   const year = latest.date.slice(0, 4);
@@ -61,7 +62,7 @@ function windowFor(periodId: string, days: DailyValue[]): DpkWindow {
       baseline: days.filter((day) => day.date < `${year}-01-01`).at(-1),
       rangeLabel: `Jan – ${monthLabel(latest.date)} ${year}`,
       compareLabel: 'vs akhir tahun lalu',
-      title: 'Pergerakan DPK bulanan',
+      density: 'bulanan',
     };
   }
   if (periodId === 'mtd') {
@@ -71,7 +72,7 @@ function windowFor(periodId: string, days: DailyValue[]): DpkWindow {
       baseline: days.filter((day) => day.date < `${month}-01`).at(-1),
       rangeLabel: `${dayLabel(inMonth[0].date)} – ${dayLabel(latest.date)}`,
       compareLabel: 'vs bulan lalu',
-      title: 'Pergerakan DPK harian',
+      density: 'harian',
     };
   }
   const recent = days.slice(-WEEK_DAYS);
@@ -80,7 +81,7 @@ function windowFor(periodId: string, days: DailyValue[]): DpkWindow {
     baseline: days.at(-(WEEK_DAYS + 1)),
     rangeLabel: `${dayLabel(recent[0].date)} – ${dayLabel(latest.date)}`,
     compareLabel: 'vs 7 hari sebelumnya',
-    title: 'Pergerakan DPK harian',
+    density: 'harian',
   };
 }
 
@@ -88,8 +89,14 @@ function toPoints(days: DailyValue[]): TrendPoint[] {
   return days.map(({ date, value }) => ({ date, value, anomaly: false }));
 }
 
-function toTrend(title: string, days: DailyValue[]): Trend {
-  return { title, unit: 'rupiah', target: null, points: toPoints(days) };
+/** Builds a trend from window days; the target defaults to none. */
+export function toTrend(
+  title: string,
+  days: DailyValue[],
+  unit: Unit = 'rupiah',
+  target: number | null = null,
+): Trend {
+  return { title, unit, target, points: toPoints(days) };
 }
 
 /** Percentage change rounded to one decimal; 0 when the office had no balance yet. */
@@ -98,7 +105,7 @@ export function percentChange(current: number, baseline?: number): number {
   return Math.round((current / baseline - 1) * 1000) / 10;
 }
 
-function toDpkKpi(window: DpkWindow): Kpi {
+function toDpkKpi(window: SeriesWindow): Kpi {
   const current = window.days[window.days.length - 1].value;
   return {
     id: 'dpk',
@@ -111,7 +118,7 @@ function toDpkKpi(window: DpkWindow): Kpi {
   };
 }
 
-/** Overlays real DPK figures on one period slice; other metrics are left untouched. */
+/** Adds real DPK figures and the period labels to one period slice. */
 export function applyDpk(
   slice: UkoPeriodSlice,
   total: DailyValue[],
@@ -126,8 +133,11 @@ export function applyDpk(
   return {
     ...slice,
     period,
-    kpis: slice.kpis.map((kpi) => (kpi.id === 'dpk' ? toDpkKpi(window) : kpi)),
-    trends: { ...slice.trends, dpk: toTrend(window.title, window.days) },
+    kpis: [...slice.kpis.filter((kpi) => kpi.id !== 'dpk'), toDpkKpi(window)],
+    trends: {
+      ...slice.trends,
+      dpk: toTrend(`Pergerakan DPK ${window.density}`, window.days),
+    },
     dpkBreakdown: Object.fromEntries(
       categories.map(({ id, label, days }) => [
         id,

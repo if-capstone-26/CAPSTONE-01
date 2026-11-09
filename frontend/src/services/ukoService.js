@@ -1,15 +1,23 @@
 import { ApiError, apiFetch } from "./api";
+import { PERIOD_IDS, toConditionSummary, toUkoDashboard } from "./ukoDashboardMapper";
 
 export function getCurrentUser() {
   return apiFetch("/me");
 }
 
-export function getUkoDetail(code, period) {
-  const query = period ? `?period=${encodeURIComponent(period)}` : "";
-  return apiFetch(`/uko/${encodeURIComponent(code)}${query}`);
+function getUkoDetail(code, periodId) {
+  return apiFetch(`/uko/${encodeURIComponent(code)}?period=${periodId}`);
 }
 
-// Ambil set rekomendasi terakhir; buat baru jika belum ada
+export async function getUkoDashboard(code) {
+  const details = await Promise.all(PERIOD_IDS.map((periodId) => getUkoDetail(code, periodId)));
+  return toUkoDashboard(Object.fromEntries(PERIOD_IDS.map((periodId, index) => [periodId, details[index]])));
+}
+
+export async function getConditionSummary(code) {
+  return toConditionSummary(await getUkoDetail(code, PERIOD_IDS[0]));
+}
+
 export async function getRecommendations() {
   try {
     return toPanelData(await apiFetch("/recommendations/current"));
@@ -27,7 +35,6 @@ export async function saveRecommendations(runId, selectedIds) {
   return toPanelData(run);
 }
 
-// Ratakan cluster menjadi daftar yang dipakai RecommendationPanel
 function toPanelData(run) {
   return {
     runId: run.id,

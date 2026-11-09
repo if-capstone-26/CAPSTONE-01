@@ -8,7 +8,6 @@ export class ApiError extends Error {
   }
 }
 
-// Panggil backend dengan header identitas dev (X-User-Id)
 export async function apiFetch(path, { method = "GET", body } = {}) {
   const headers = { Accept: "application/json" };
   if (USER_ID) headers["X-User-Id"] = USER_ID;

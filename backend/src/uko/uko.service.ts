@@ -63,16 +63,14 @@ export class UkoService {
 
     return {
       uko: record.uko,
-      user: record.user,
       status: toStatus(alerts),
       alerts,
-      productGroups: record.productGroups,
-      analysis: record.analysis,
       period: slice.period,
       kpis: slice.kpis,
-      defaultTrend: slice.defaultTrend,
       trends: markDpkAnomalies(slice.trends, anomalyDates),
       dpkBreakdown: slice.dpkBreakdown ?? {},
+      loanBreakdown: slice.loanBreakdown ?? {},
+      ratios: slice.ratios ?? [],
     };
   }
 }
