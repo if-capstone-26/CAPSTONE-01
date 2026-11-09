@@ -108,3 +108,35 @@ Usulan API:
 - `POST /alerts/seen` dengan isi `{ "unit": "1005", "keys": [...] }`. Dipanggil waktu lonceng diklik atau pop-up ditutup.
 
 Badge dan pop-up hanya muncul kalau ada peringatan aktif yang belum ada di daftar itu, misalnya ada metrik yang baru bermasalah atau statusnya semakin parah (dari Peringatan jadi Kritis).
+
+## Dashboard Area (issue #52)
+
+Dashboard Area untuk Pimpinan Area (contohnya Agus Pratama, Area Medan 1) sekarang ambil data seperti ini:
+1. `GET /uko` untuk daftar unit kerja di wilayah pengguna.
+2. `GET /uko/:code?period=7d` untuk setiap unit, jadi ada satu request per unit (16 request untuk Area Medan 1).
+
+Yang dipakai dari tiap unit: nama, kode, status, peringatan EWS, DPK IWS (kartu DPK), dan DPK NWS (Tabungan + Giro NWS + Deposito NWS dari `dpkBreakdown`). Total OS, KOL2, NPL, dan CKPN diambil dari KPI `kredit`, `kol2`, `npl`, dan `ckpn` (data `ml/data`), sama seperti di dashboard UKO. Unit tanpa KPI `kredit` dianggap tidak menyalurkan pinjaman. KOL2 dan NPL gabungan dihitung sebagai rata-rata tertimbang dengan Total OS tiap unit. Karena target RKAP belum ada, kartu dan tabel menampilkan nilai nominal, dan urutan "Pencapaian RKAP terendah" disembunyikan dulu. Kalau target sudah dikirim, persen capaian dan urutan itu otomatis muncul lagi.
+
+Penggabungannya ada di `frontend/src/services/areaDashboardMapper.js`.
+
+Usulan endpoint supaya tidak perlu banyak request: `GET /area/:code/dashboard`
+
+```json
+{
+  "area": { "code": "MEDAN-1", "name": "Area Medan 1", "region": "Region 1 (Sumatera Utara)",
+            "dataDate": "2026-10-31", "updatedAt": "2026-11-01T06:00:00+07:00" },
+  "units": [
+    { "code": "1011", "name": "KCP Medan 1 2 Sub 2", "type": "KCP", "hasLoans": true,
+      "status": { "level": "kritis", "activeAlerts": 4 },
+      "alerts": [ { "id": "npl-drift-2026-10-05", "level": "kritis", "title": "NPL 7,1% melewati batas 5,0%" } ],
+      "dpkIws":  { "value": 270820000000, "target": null },
+      "dpkNws":  { "value": 187320000000, "target": null },
+      "totalOs": { "value": 196440000000, "target": null },
+      "kol2": { "value": 4.2, "max": 5 },
+      "npl":  { "value": 7.1, "max": 3 },
+      "ckpn": { "value": 8370000000, "change": 1080000000 } }
+  ]
+}
+```
+
+Untuk Kantor Kas, `hasLoans` diisi `false`, lalu `totalOs`, `kol2`, `npl`, dan `ckpn` diisi `null`. Jumlah di "Kinerja gabungan" bisa dihitung di frontend dari daftar unit ini.
