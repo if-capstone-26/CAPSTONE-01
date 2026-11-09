@@ -15,5 +15,6 @@ import { CsvUkoRepository } from './repositories/csv-uko.repository.js';
     UkoAccessService,
     { provide: UkoRepository, useClass: CsvUkoRepository },
   ],
+  exports: [UkoService],
 })
 export class UkoModule {}
