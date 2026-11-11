@@ -48,6 +48,18 @@ def drift_text(metric: Metric, episode: Episode) -> tuple[str, str]:
     return title, f"Berada di atas batas internal sejak {since}."
 
 
+def history_text(metric: Metric, episode: Episode) -> tuple[str, str]:
+    """Describes a value outside its 12-month μ ± σ status band."""
+    since = short_date(episode.start)
+    sigmas = f"{number(episode.z_score)}σ"
+    if metric.higher_is_better:
+        gap = 1 - episode.value / episode.mean
+        title = f"{metric.label} {percent(gap)} di bawah rata-rata 12 bulan"
+        return title, f"Berada {sigmas} di bawah rata-rata 12 bulan terakhir sejak {since}."
+    title = f"{metric.label} {percent(episode.value)} di atas rata-rata 12 bulan {percent(episode.mean)}"
+    return title, f"Berada {sigmas} di atas rata-rata 12 bulan terakhir sejak {since}."
+
+
 def regime_text(metric: Metric, episode: Episode) -> tuple[str, str]:
     """Describes a high-volatility regime from GARCH."""
     title = f"Volatilitas {metric.label} sedang tinggi"
@@ -68,6 +80,7 @@ def forecast_text(metric: Metric, episode: Episode) -> tuple[str, str]:
 
 
 TEXT_BY_RULE = {
+    "history": history_text,
     "band": band_text,
     "drift": drift_text,
     "regime": regime_text,

@@ -1,4 +1,4 @@
-"""Alert rules: direction-aware volatility band, slow-drift limits and GARCH regime."""
+"""Alert rules: 12-month μ ± σ status, volatility band, slow-drift limits and GARCH regime."""
 
 from __future__ import annotations
 
@@ -16,6 +16,10 @@ from .config import (
     FORECAST_ALERT_PROBABILITY,
     GARCH_QUANTILE_MIN_OBS,
     GARCH_REGIME_QUANTILE,
+    HISTORY_CRITICAL,
+    HISTORY_DAYS,
+    HISTORY_MIN_OBS,
+    HISTORY_WARNING,
     INFO,
     METRICS,
     PEAK_SMOOTHING_DAYS,
@@ -42,6 +46,19 @@ class Episode:
     peak_drop: float | None = None
     limit: float | None = None
     probability: float | None = None
+    mean: float | None = None
+
+
+def history_levels(metric: Metric, levels: pd.DataFrame) -> tuple[pd.DataFrame, ...]:
+    """Grades each day against the mean and σ of the previous 12 months, in the adverse direction."""
+    window = levels.rolling(f"{HISTORY_DAYS}D", min_periods=HISTORY_MIN_OBS)
+    mean, sigma = window.mean().shift(1), window.std().shift(1)
+    adverse = mean - levels if metric.higher_is_better else levels - mean
+    z_score = adverse / sigma.where(sigma > 0)
+    graded = pd.DataFrame(0, index=levels.index, columns=levels.columns)
+    graded[z_score >= HISTORY_WARNING] = WARNING
+    graded[z_score >= HISTORY_CRITICAL] = CRITICAL
+    return graded, z_score, mean
 
 
 def band_levels(metric: Metric, levels: pd.DataFrame) -> tuple[pd.DataFrame, ...]:
@@ -152,6 +169,26 @@ def drift_episodes(metric: Metric, levels: pd.DataFrame) -> list[Episode]:
     return episodes
 
 
+def history_episodes(metric: Metric, levels: pd.DataFrame) -> list[Episode]:
+    """Collects spans outside the 12-month μ ± σ status bands; each takes its latest day's level."""
+    graded, z_score, mean = history_levels(metric, levels)
+    days = levels.index
+    episodes = []
+    for office in levels.columns:
+        office_levels = graded[office].to_numpy()
+        for start, end, _ in spans(office_levels, DRIFT_MERGE_GAP):
+            episodes.append(
+                Episode(
+                    int(office), metric.code, "history", int(office_levels[end]),
+                    days[start], days[end],
+                    float(levels[office].iloc[end]),
+                    z_score=float(z_score[office].iloc[end]),
+                    mean=float(mean[office].iloc[end]),
+                )
+            )
+    return episodes
+
+
 def regime_episodes(metric: Metric, levels: pd.DataFrame) -> tuple[list[Episode], int, int]:
     """Fits GARCH per office and collects high-volatility regimes, counting fits and failures."""
     returns = log_returns(levels)
@@ -219,6 +256,8 @@ def detect(series: dict[str, pd.DataFrame], with_garch: bool = True) -> tuple[li
     stats = {"fitted": 0, "failed": 0, "backtest": {}}
     for metric in METRICS:
         levels = series[metric.code]
+        if metric.historical:
+            episodes += history_episodes(metric, levels)
         episodes += band_episodes(metric, levels)
         if metric.ceiling_warning is not None or metric.peak_drop_warning is not None:
             episodes += drift_episodes(metric, levels)

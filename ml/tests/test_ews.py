@@ -218,7 +218,7 @@ class PayloadTest(unittest.TestCase):
         )
         self.assertEqual(payload["ukoCode"], "1001")
         self.assertEqual(payload["severity"], "critical")
-        self.assertEqual(payload["title"], "DPK turun tajam: terdeteksi 6 Okt")
+        self.assertEqual(payload["title"], "DPK IWS turun tajam: terdeteksi 6 Okt")
         self.assertIn("3,2σ", payload["description"])
 
     def test_drift_payload_states_the_limit(self):
@@ -234,6 +234,17 @@ class PayloadTest(unittest.TestCase):
         self.assertTrue(to_payload(episode, day)["isActive"])
         self.assertFalse(to_payload(episode, day + pd.Timedelta(days=1))["isActive"])
 
+    def test_history_payload_compares_with_the_12_month_mean(self):
+        day = pd.Timestamp("2026-10-06")
+        balance = Episode(1001, "dpk_nws", "history", WARNING, day, day, 9e8, 1.4, mean=1e9)
+        ratio = Episode(1001, "npl", "history", CRITICAL, day, day, 0.041, 2.3, mean=0.032)
+        self.assertEqual(to_payload(balance, day)["title"], "DPK NWS 10,0% di bawah rata-rata 12 bulan")
+        self.assertEqual(to_payload(balance, day)["rule"], "history")
+        self.assertEqual(
+            to_payload(ratio, day)["title"], "NPL 4,1% di atas rata-rata 12 bulan 3,2%"
+        )
+        self.assertIn("2,3σ", to_payload(ratio, day)["description"])
+
     def test_forecast_payload_states_the_chance(self):
         day = pd.Timestamp("2026-10-06")
         ratio = Episode(1001, "cof", "forecast", WARNING, day, day, 0.035, limit=0.035, probability=0.7)
@@ -243,7 +254,7 @@ class PayloadTest(unittest.TestCase):
         )
         self.assertEqual(
             to_payload(balance, day)["title"],
-            "DPK berpotensi turun lebih dari 5% dari puncak (peluang 60%)",
+            "DPK IWS berpotensi turun lebih dari 5% dari puncak (peluang 60%)",
         )
 
 

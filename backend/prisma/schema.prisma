@@ -61,6 +61,7 @@ enum EwsRule {
   drift
   regime
   forecast
+  history
 
   @@map("ews_rule")
 }

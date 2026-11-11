@@ -27,6 +27,10 @@ from ews.config import (  # noqa: E402
     CEILING_DAYS,
     CRITICAL,
     FORECAST_ALERT_PROBABILITY,
+    HISTORY_CRITICAL,
+    HISTORY_DAYS,
+    HISTORY_MIN_OBS,
+    HISTORY_WARNING,
     METRICS,
     PEAK_SMOOTHING_DAYS,
     PEAK_WINDOW,
@@ -37,6 +41,8 @@ from ews.rules import (  # noqa: E402
     band_levels,
     ceiling_levels,
     forecast_episodes,
+    history_episodes,
+    history_levels,
     peak_drop,
     peak_drop_levels,
 )
@@ -47,11 +53,17 @@ CEILING_METRICS = [metric for metric in METRICS if metric.ceiling_warning is not
 PEAK_METRICS = [metric for metric in METRICS if metric.peak_drop_warning is not None]
 
 # Business limits agreed for the dashboard. Changing one must be a deliberate edit here too.
+# historical=True marks the growth and risk metrics of the spec "4. EWS Calculations".
+GROWTH_DROP = {"peak_drop_warning": 0.05, "peak_drop_critical": 0.10}
 EXPECTED_LIMITS = {
-    "dpk": {"higher_is_better": True, "peak_drop_warning": 0.05, "peak_drop_critical": 0.10},
-    "kredit": {"higher_is_better": True, "peak_drop_warning": 0.05, "peak_drop_critical": 0.10},
-    "npl": {"higher_is_better": False, "ceiling_warning": 0.035, "ceiling_critical": 0.05},
-    "kol2": {"higher_is_better": False, "ceiling_warning": 0.065},
+    "dpk": {"higher_is_better": True, "historical": True, **GROWTH_DROP},
+    "dpk_nws": {"higher_is_better": True, "historical": True, **GROWTH_DROP},
+    "kredit": {"higher_is_better": True, "historical": True, **GROWTH_DROP},
+    "npl": {
+        "higher_is_better": False, "historical": True,
+        "ceiling_warning": 0.035, "ceiling_critical": 0.05,
+    },
+    "kol2": {"higher_is_better": False, "historical": True, "ceiling_warning": 0.065},
     "cof": {"higher_is_better": False, "ceiling_warning": 0.035},
     "coc": {"higher_is_better": False, "ceiling_warning": 0.035},
     "cir": {"higher_is_better": False, "ceiling_warning": 0.55},
@@ -79,6 +91,7 @@ class ConfigTest(unittest.TestCase):
             metric = BY_CODE[code]
             with self.subTest(metric=code):
                 self.assertEqual(metric.higher_is_better, expected["higher_is_better"])
+                self.assertEqual(metric.historical, expected.get("historical", False))
                 for field in LIMIT_FIELDS:
                     self.assertEqual(getattr(metric, field), expected.get(field), field)
 
@@ -87,6 +100,8 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(CEILING_DAYS, 10)
         self.assertEqual((PEAK_SMOOTHING_DAYS, PEAK_WINDOW), (20, 60))
         self.assertEqual(FORECAST_ALERT_PROBABILITY, 0.5)
+        self.assertEqual((HISTORY_WARNING, HISTORY_CRITICAL), (1.0, 2.0))
+        self.assertEqual(HISTORY_DAYS, 365)
         self.assertLess(BAND_WARNING, BAND_CRITICAL)
 
     def test_limits_are_fractions_and_warning_comes_before_critical(self):
@@ -237,6 +252,68 @@ class BandBoundaryTest(unittest.TestCase):
         move = -BAND_CRITICAL * self.SIGMA
         self.assertEqual(self.grade(BY_CODE["dpk"], move), CRITICAL)
         self.assertEqual(self.grade(BY_CODE["dpk"], move, rolling_sigma=2 * self.SIGMA), 0)
+
+
+class HistoryBoundaryTest(unittest.TestCase):
+    """A value alternating around 1.0 by ±0.1 has μ = 1.0 and σ ≈ 0.1 over the previous 12 months."""
+
+    YEAR = pd.bdate_range("2025-01-01", periods=400)
+    TODAY = 300
+
+    def history(self) -> tuple[float, float]:
+        past = np.where(np.arange(len(self.YEAR)) % 2 == 0, 1.1, 0.9)
+        frame = pd.Series(past, index=self.YEAR)
+        window = frame.iloc[: self.TODAY].loc[self.YEAR[self.TODAY - 1] - pd.Timedelta(days=HISTORY_DAYS - 1):]
+        return float(window.mean()), float(window.std())
+
+    def grade(self, metric, z_score: float) -> int:
+        mean, sigma = self.history()
+        sign = -1 if metric.higher_is_better else 1
+        values = np.where(np.arange(len(self.YEAR)) % 2 == 0, 1.1, 0.9)
+        values[self.TODAY] = mean + sign * z_score * sigma
+        graded, *_ = history_levels(metric, pd.DataFrame({1001: values}, index=self.YEAR))
+        return int(graded[1001].iloc[self.TODAY])
+
+    def test_adverse_deviation_grades_on_both_sides_of_each_limit(self):
+        cases = [
+            (0.0, 0),
+            (HISTORY_WARNING - 0.01, 0),
+            (HISTORY_WARNING + 1e-9, WARNING),
+            (HISTORY_CRITICAL - 0.01, WARNING),
+            (HISTORY_CRITICAL + 1e-9, CRITICAL),
+        ]
+        for code in ("dpk_nws", "npl"):
+            for z_score, expected in cases:
+                with self.subTest(metric=code, z=z_score):
+                    self.assertEqual(self.grade(BY_CODE[code], z_score), expected)
+
+    def test_favourable_deviation_never_alerts(self):
+        for code in ("dpk", "kol2"):
+            with self.subTest(metric=code):
+                self.assertEqual(self.grade(BY_CODE[code], -3 * HISTORY_CRITICAL), 0)
+
+    def test_status_shows_the_latest_level_not_the_worst(self):
+        mean, sigma = self.history()
+        values = np.where(np.arange(len(self.YEAR)) % 2 == 0, 1.1, 0.9)
+        values[self.TODAY] = mean - 2.5 * sigma
+        values[self.TODAY + 1] = mean - 1.5 * sigma
+        frame = pd.DataFrame({1001: values[: self.TODAY + 2]}, index=self.YEAR[: self.TODAY + 2])
+        latest = history_episodes(BY_CODE["dpk"], frame)[-1]
+        self.assertEqual((latest.start, latest.end), (frame.index[-2], frame.index[-1]))
+        self.assertEqual(latest.level, WARNING)
+
+    def test_today_is_not_part_of_its_own_history(self):
+        values = np.ones(len(self.YEAR))
+        values[self.TODAY] = 0.5
+        _, _, mean = history_levels(BY_CODE["dpk"], pd.DataFrame({1001: values}, index=self.YEAR))
+        self.assertEqual(mean[1001].iloc[self.TODAY], 1.0)
+
+    def test_no_status_before_enough_history(self):
+        values = np.linspace(1.0, 0.5, len(self.YEAR))
+        graded, *_ = history_levels(BY_CODE["dpk"], pd.DataFrame({1001: values}, index=self.YEAR))
+        # A steady decline sits about sqrt(3) σ below its trailing mean, so it is graded as a warning.
+        self.assertEqual(graded[1001].iloc[:HISTORY_MIN_OBS].max(), 0)
+        self.assertEqual(graded[1001].iloc[HISTORY_MIN_OBS], WARNING)
 
 
 class ForecastThresholdTest(unittest.TestCase):
