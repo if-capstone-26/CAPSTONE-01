@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
-import { Bell, ChevronDown, CircleUserRound } from "lucide-react";
-import logoBri from "../../assets/logo-bri.png";
+import { Bell, ChevronDown, CircleUserRound, LogOut } from "lucide-react";
+import { useSession } from "../../features/auth/SessionContext";
 import useDismiss from "../../hooks/useDismiss";
+import Brand from "./Brand";
 
 export default function TopBar({ user, bell, profileRows = [] }) {
   const [openMenu, setOpenMenu] = useState(null);
@@ -21,11 +22,7 @@ export default function TopBar({ user, bell, profileRows = [] }) {
   return (
     <header className="border-b-4 border-bri-oranye bg-bri-nusantara text-white">
       <div className="mx-auto flex max-w-[1440px] items-center justify-between px-6 py-4">
-        <div className="flex items-center gap-4">
-          <img src={logoBri} alt="BRI" className="h-8 w-auto brightness-0 invert" />
-          <span className="h-5 w-px bg-white/40" aria-hidden="true" />
-          <span className="text-sm font-medium">Monitoring Kinerja UKO</span>
-        </div>
+        <Brand />
 
         <div className="flex items-center gap-5">
           {bell && (
@@ -75,6 +72,7 @@ export default function TopBar({ user, bell, profileRows = [] }) {
 }
 
 function ProfileMenu({ user, rows }) {
+  const { onLogout } = useSession();
   return (
     <div className="absolute right-0 top-full z-30 mt-2 w-72 rounded-lg border border-slate-200 bg-white p-4 text-slate-800 shadow-lg">
       <p className="text-sm font-semibold text-bri-navy">{user.name}</p>
@@ -87,6 +85,16 @@ function ProfileMenu({ user, rows }) {
           </div>
         ))}
       </dl>
+      {onLogout && (
+        <button
+          type="button"
+          onClick={onLogout}
+          className="mt-3 flex w-full items-center gap-2 rounded-md border-t border-slate-200 px-2 pt-3 text-sm font-medium text-slate-700 hover:text-bri-navy focus-visible:outline-2 focus-visible:outline-bri-nusantara"
+        >
+          <LogOut size={16} aria-hidden="true" />
+          Keluar
+        </button>
+      )}
     </div>
   );
 }
