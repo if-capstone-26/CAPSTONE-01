@@ -194,8 +194,13 @@ scripts/eda/
 ├── analysis.py            # integrity checks, compositions, calendar effects, Kol-2 -> NPL lag, scenarios
 └── plots.py               # chart style, palette, formatters, chart builders
 notebooks/eda.ipynb
-tests/test_datagen.py, tests/test_ews.py, tests/test_eda.py
+tests/test_datagen.py, tests/test_ews.py, tests/test_ews_thresholds.py, tests/test_eda.py
 ```
+
+The CI job `ML unit tests (EWS thresholds)` runs the whole `ml/tests` suite on every pull request and on
+`main`, and the staging deploy waits for CI. `tests/test_ews_thresholds.py` pins the limits in
+`scripts/ews/config.py` and checks each rule on both sides of them, so changing a threshold means updating
+`EXPECTED_LIMITS` in that test in the same change.
 
 Each simulation stage has its own random stream (`datagen.RNG_STREAMS`), so changing one stage does not alter
 the random numbers of the others. Reuse the generator via `datagen.simulate()` / `generate_all()` /
