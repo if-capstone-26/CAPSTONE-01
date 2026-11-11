@@ -3,7 +3,7 @@
 Sejak PR #61, dashboard UKO di frontend (issue #55) sudah ambil data dari `GET /uko/:code` untuk periode `7d`, `mtd`, dan `ytd`. Yang dipakai dari backend: nama unit, area, region, tanggal data, status, peringatan EWS, kartu DPK, grafik DPK IWS, dan rincian DPK (`dpkBreakdown`). Grafik DPK NWS Total dihitung di frontend dari Tabungan + Giro NWS + Deposito NWS.
 
 Bagian yang belum ada datanya di backend diatur seperti ini supaya angkanya tetap masuk akal:
-- Total OS, grafik pinjaman, dan CKPN masih pakai data contoh dari `frontend/src/mocks/ukoDashboard.js`. Nilainya disesuaikan dengan besar DPK unit, dan tanggal grafiknya mengikuti tanggal data DPK. Untuk KC dan KCP, grafik pinjaman punya chip Small (sesuai rekaman 26 Okt). Datanya juga contoh, diambil 30% dari OS Mikro supaya Total OS tetap sama.
+- Total OS, grafik pinjaman, dan CKPN masih pakai data contoh dari `frontend/src/mocks/ukoDashboard.js`. Nilainya disesuaikan dengan besar DPK unit, dan tanggal grafiknya mengikuti tanggal data DPK.
 - KOL2, NPL, dan rasio keuangan (COF, COC, CIR, BOPO) ditulis "Menunggu data", karena angka contohnya bisa bertabrakan dengan angka di teks peringatan EWS.
 - Ringkasan kondisi disusun dari peringatan EWS yang aktif.
 
@@ -109,37 +109,51 @@ Usulan API:
 
 Badge dan pop-up hanya muncul kalau ada peringatan aktif yang belum ada di daftar itu, misalnya ada metrik yang baru bermasalah atau statusnya semakin parah (dari Peringatan jadi Kritis).
 
-## Dashboard Area (issue #52)
+## Dashboard Area (issue #52) dan akses berjenjang
 
-Dashboard Area untuk Pimpinan Area (contohnya Agus Pratama, Area Medan 1) sekarang ambil data seperti ini:
-1. `GET /uko` untuk daftar unit kerja di wilayah pengguna.
-2. `GET /uko/:code?period=7d` untuk setiap unit, jadi ada satu request per unit (16 request untuk Area Medan 1).
+Dashboard Area untuk Pimpinan Area (contohnya Agus Pratama, Area Medan 1) ambil semua datanya dengan satu request: `GET /areas/:code`. Isinya data agregat dan ringkasan tiap unit kerja di area itu.
 
-Yang dipakai dari tiap unit: nama, kode, status, peringatan EWS, DPK IWS (kartu DPK), dan DPK NWS (Tabungan + Giro NWS + Deposito NWS dari `dpkBreakdown`). Total OS dan CKPN masih data contoh yang diskalakan dari DPK, sama seperti di dashboard UKO. KOL2 dan NPL ditulis "menunggu data". Karena target RKAP belum ada, kartu dan tabel menampilkan nilai nominal, dan urutan "Pencapaian RKAP terendah" disembunyikan dulu. Kalau target sudah dikirim, persen capaian dan urutan itu otomatis muncul lagi.
+Aturan akses (`backend/src/auth/jurisdiction.ts`):
 
-Penggabungannya ada di `frontend/src/services/areaDashboardMapper.js`.
+| Peran | `GET /areas` | `GET /areas/:code` |
+| --- | --- | --- |
+| Pimpinan Area | hanya areanya sendiri | areanya sendiri; area lain `403` |
+| Pimpinan Regional | semua area di regionnya | area di regionnya; region lain `403` |
+| Pimpinan UKO | `403` | `403` |
 
-Usulan endpoint supaya tidak perlu banyak request: `GET /area/:code/dashboard`
+Kode area yang tidak ada dibalas `404`. Data tiap unit tetap diambil lewat aturan akses UKO, jadi unit di luar wilayah pengguna tidak pernah ikut terhitung.
+
+Yang dipakai dari tiap unit: nama, kode, status, peringatan EWS, DPK IWS (KPI `dpk`), DPK NWS (Tabungan + Giro NWS + Deposito NWS dari `dpkBreakdown`), serta Total OS, KOL2, NPL, dan CKPN dari KPI `kredit`, `kol2`, `npl`, dan `ckpn` (data `ml/data`). Unit tanpa KPI `kredit` dianggap tidak menyalurkan pinjaman. KOL2 dan NPL gabungan dihitung sebagai rata-rata tertimbang dengan Total OS tiap unit. Karena target RKAP belum ada, kartu dan tabel menampilkan nilai nominal, dan urutan "Pencapaian RKAP terendah" disembunyikan dulu. Kalau target sudah dikirim, persen capaian dan urutan itu otomatis muncul lagi.
+
+Agregasinya ada di `backend/src/area/area-dashboard.ts`; frontend hanya memetakan hasilnya di `frontend/src/services/areaDashboardMapper.js`.
 
 ```json
 {
-  "area": { "code": "MEDAN-1", "name": "Area Medan 1", "region": "Region 1 (Sumatera Utara)",
-            "dataDate": "2026-10-31", "updatedAt": "2026-11-01T06:00:00+07:00" },
+  "area": { "code": "MEDAN-1", "name": "Area Medan 1",
+            "region": { "code": "REGION-1", "name": "Region 1 (Sumatera Utara)" },
+            "dataAsOf": "2026-10-31T06:00:00+07:00" },
+  "totals": { "unitCount": 16, "loanUnitCount": 12, "noLoanUnitCount": 4,
+              "dpkIws": { "value": 3116169024785, "target": null },
+              "dpkNws": { "value": 2476200459353, "target": null },
+              "totalOs": { "value": 2952175321580, "target": null },
+              "kol2": { "value": 4.9, "max": 5 }, "npl": { "value": 2.62, "max": 3 },
+              "ckpn": { "value": 81736629664, "change": 23470744662 } },
   "units": [
-    { "code": "1011", "name": "KCP Medan 1 2 Sub 2", "type": "KCP", "hasLoans": true,
-      "status": { "level": "kritis", "activeAlerts": 4 },
-      "alerts": [ { "id": "npl-drift-2026-10-05", "level": "kritis", "title": "NPL 7,1% melewati batas 5,0%" } ],
-      "dpkIws":  { "value": 270820000000, "target": null },
-      "dpkNws":  { "value": 187320000000, "target": null },
-      "totalOs": { "value": 196440000000, "target": null },
-      "kol2": { "value": 4.2, "max": 5 },
-      "npl":  { "value": 7.1, "max": 3 },
-      "ckpn": { "value": 8370000000, "change": 1080000000 } }
+    { "code": "1005", "name": "UNIT Medan 1 1 2", "hasLoans": true,
+      "status": { "level": "critical", "label": "Perlu tindakan", "activeAlerts": 1 },
+      "alerts": [ { "id": "dpk-band-2026-10-30", "severity": "critical", "title": "…", "description": "…" } ],
+      "dataAsOf": "2026-10-31T06:00:00+07:00",
+      "dpkIws":  { "value": 190000000000, "target": null },
+      "dpkNws":  { "value": 150000000000, "target": null },
+      "totalOs": { "value": 96954224383, "target": null },
+      "kol2": { "value": 8.45, "max": 5 },
+      "npl":  { "value": 2.1, "max": 3 },
+      "ckpn": { "value": 2848101907, "change": 900000000 } }
   ]
 }
 ```
 
-Untuk Kantor Kas, `hasLoans` diisi `false`, lalu `totalOs`, `kol2`, `npl`, dan `ckpn` diisi `null`. Jumlah di "Kinerja gabungan" bisa dihitung di frontend dari daftar unit ini.
+Untuk Kantor Kas, `hasLoans` diisi `false`, lalu `totalOs`, `kol2`, `npl`, dan `ckpn` diisi `null`.
 
 ## Drill-down dari dashboard Area (issue #49)
 

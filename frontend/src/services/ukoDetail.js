@@ -1,4 +1,3 @@
-import { UKO_PLACEHOLDER } from "../mocks/ukoDashboard";
 import { sumSeries } from "../utils/series";
 import { getStatus } from "../utils/status";
 
@@ -34,10 +33,6 @@ export function getUnitTypeLabel(name) {
   return findUnitType(name).label;
 }
 
-export function unitHasLoans(name) {
-  return getUnitType(name) !== "KANTOR KAS";
-}
-
 function nextDay(date) {
   const day = new Date(`${date}T00:00:00Z`);
   day.setUTCDate(day.getUTCDate() + 1);
@@ -64,20 +59,23 @@ export function worstLevel(alerts, metric) {
     .reduce((worst, alert) => (getStatus(alert.level).rank > getStatus(worst).rank ? alert.level : worst), "normal");
 }
 
+/** Finds a KPI by id in one period's detail. */
+export function getKpi(detail, id) {
+  return detail.kpis.find((kpi) => kpi.id === id);
+}
+
 export function getDpkKpi(detail) {
-  return detail.kpis.find((kpi) => kpi.id === "dpk");
+  return getKpi(detail, "dpk");
 }
 
-export function getPlaceholderScale(detail, placeholder = UKO_PLACEHOLDER) {
-  return getDpkKpi(detail).value / placeholder.referenceDpk;
+/** Whether the unit has loans, judged by the backend sending a Total OS KPI. */
+export function hasLending(detail) {
+  return Boolean(getKpi(detail, "kredit"));
 }
 
-export function estimateLoanFigures(detail, placeholder = UKO_PLACEHOLDER) {
-  const scale = getPlaceholderScale(detail, placeholder);
-  const { totalOs, ckpn } = placeholder.kpis;
-  return {
-    totalOs: totalOs.value * scale,
-    ckpn: ckpn.value * scale,
-    ckpnChange: ckpn.change * scale,
-  };
+/** Worst of the EWS alert level and the over-limit level for a risk KPI. */
+export function riskLevel(alerts, kpi) {
+  const alertLevel = worstLevel(alerts, kpi.id);
+  const limitLevel = kpi.targetMax != null && kpi.value > kpi.targetMax ? "kritis" : "normal";
+  return getStatus(limitLevel).rank > getStatus(alertLevel).rank ? limitLevel : alertLevel;
 }

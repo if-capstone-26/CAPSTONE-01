@@ -2,7 +2,22 @@ import ChangeText from "../../components/common/ChangeText";
 import Panel from "../../components/common/Panel";
 import { formatDate, formatPercent, formatPoin } from "../../utils/format";
 
-export default function RatioTable({ ratios, asOf }) {
+/** Shows the ratio change for the active period, or why the ratio has no value. */
+function RatioChange({ ratio, period }) {
+  if (ratio.value == null) return <span className="text-slate-500">{ratio.note}</span>;
+  const change = ratio.change[period.id];
+  if (change == null) return <span className="text-slate-500">—</span>;
+  return (
+    <ChangeText
+      change={change}
+      label={formatPoin(change)}
+      suffix={period.compareLabel}
+      higherIsBetter={ratio.higherIsBetter}
+    />
+  );
+}
+
+export default function RatioTable({ ratios, asOf, period }) {
   return (
     <Panel title="Rasio keuangan" meta={`Data ${formatDate(asOf)}`}>
       <div className="overflow-x-auto">
@@ -26,16 +41,7 @@ export default function RatioTable({ ratios, asOf }) {
                   {formatPercent(ratio.value)}
                 </td>
                 <td className="px-2 py-3">
-                  {ratio.value == null ? (
-                    <span className="text-slate-500">{ratio.note}</span>
-                  ) : (
-                    <ChangeText
-                      change={ratio.change}
-                      label={formatPoin(ratio.change)}
-                      suffix={ratio.compareLabel}
-                      higherIsBetter={ratio.higherIsBetter}
-                    />
-                  )}
+                  <RatioChange ratio={ratio} period={period} />
                 </td>
                 <td className="px-2 py-3 text-slate-700">{ratio.reference}</td>
               </tr>

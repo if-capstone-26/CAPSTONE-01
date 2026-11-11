@@ -43,7 +43,7 @@ const UkoDashboard = forwardRef(function UkoDashboard(
         onChange={(patch) => setSelection((current) => ({ ...current, ...patch }))}
         hasCorporateFunds={data.unit.hasCorporateFunds !== false}
       />
-      <RatioTable ratios={data.ratios} asOf={data.ratiosAsOf} />
+      <RatioTable ratios={data.ratios} asOf={data.ratiosAsOf} period={period} />
       <ConditionSummary state={summaryState} summary={summary} onRetry={onRetrySummary} />
       {actions}
     </main>

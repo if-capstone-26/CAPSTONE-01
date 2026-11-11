@@ -1,0 +1,119 @@
+name: capstone-staging
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-database-url: &database-url
+  DATABASE_URL: postgresql://${POSTGRES_USER:?Set POSTGRES_USER in /opt/capstone/.env}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in /opt/capstone/.env}@db:5432/${POSTGRES_DB:?Set POSTGRES_DB in /opt/capstone/.env}
+
+# The deploy workflow syncs the repository's ml/data CSVs to /opt/capstone/ml/data.
+# Mount the parent folder so a sync that swaps the data folder is visible to
+# running containers without recreating them.
+x-ml-data-volume: &ml-data-volume ./ml:/ml:ro
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    logging: *default-logging
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in /opt/capstone/.env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in /opt/capstone/.env}
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in /opt/capstone/.env}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  migrate:
+    image: ghcr.io/if-capstone-26/capstone-01-migrate:${IMAGE_TAG:-staging}
+    restart: "no"
+    logging: *default-logging
+    environment:
+      <<: *database-url
+      ML_DATA_DIR: /ml/data
+    volumes:
+      - *ml-data-volume
+    depends_on:
+      db:
+        condition: service_healthy
+
+  backend:
+    image: ghcr.io/if-capstone-26/capstone-01-backend:${IMAGE_TAG:-staging}
+    restart: unless-stopped
+    logging: *default-logging
+    expose:
+      - "3000"
+    environment:
+      <<: *database-url
+      PORT: "3000"
+      CORS_ORIGIN: https://${STAGING_DOMAIN:?Set STAGING_DOMAIN in /opt/capstone/.env}
+      INGEST_API_KEY: ${INGEST_API_KEY:-}
+      ML_DATA_DIR: /ml/data
+    volumes:
+      - *ml-data-volume
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health > /dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  frontend:
+    image: ghcr.io/if-capstone-26/capstone-01-frontend:${IMAGE_TAG:-staging}
+    restart: unless-stopped
+    logging: *default-logging
+    expose:
+      - "80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ > /dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  proxy:
+    image: caddy:2.11.7-alpine
+    restart: unless-stopped
+    logging: *default-logging
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      STAGING_DOMAIN: ${STAGING_DOMAIN:?Set STAGING_DOMAIN in /opt/capstone/.env}
+      BASIC_AUTH_USER: ${BASIC_AUTH_USER:?Set BASIC_AUTH_USER in /opt/capstone/.env}
+      BASIC_AUTH_HASH: ${BASIC_AUTH_HASH:?Set BASIC_AUTH_HASH in /opt/capstone/.env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:2019/config/ > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  db_data:
+  caddy_data:
+  caddy_config:

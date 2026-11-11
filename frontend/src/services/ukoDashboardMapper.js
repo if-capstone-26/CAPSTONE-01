@@ -1,18 +1,18 @@
-import { UKO_PLACEHOLDER } from "../mocks/ukoDashboard";
 import { formatDateRange, formatMonthName } from "../utils/format";
-import { niceAxis, resample } from "../utils/series";
+import { niceAxis } from "../utils/series";
 import { isActionable, sortByStatus } from "../utils/status";
 import {
   breakdown,
   dpkNwsTotal,
   dpkTotal,
   getDpkKpi,
-  getPlaceholderScale,
+  getKpi,
   getUnitType,
   getUpdatedAt,
+  hasLending,
+  riskLevel,
   toAlerts,
   toLevel,
-  unitHasLoans,
   worstLevel,
 } from "./ukoDetail";
 
@@ -25,7 +25,8 @@ const COMPARE_LABEL = {
 };
 
 const NO_LOANS_NOTE = "Tidak berlaku · tanpa pinjaman";
-const PENDING_NOTE = "Menunggu data";
+const MISSING_NOTE = "Data tidak tersedia";
+const CKPN_COMPARE_LABEL = "vs periode sama tahun lalu";
 
 const SUMMARY_METRICS = [
   { id: "dpk", label: "DPK" },
@@ -34,6 +35,54 @@ const SUMMARY_METRICS = [
   { id: "npl", label: "NPL", needsLoans: true },
   { id: "ckpn", label: "CKPN", needsLoans: true },
 ];
+
+const RISKS = [
+  { id: "KOL2", metric: "kol2" },
+  { id: "NPL", metric: "npl" },
+];
+
+const LOAN_SEGMENTS = [
+  { id: "total", label: "Total" },
+  { id: "mikro", label: "Mikro" },
+  { id: "small", label: "Small" },
+  { id: "medium", label: "Medium" },
+  { id: "konsumer", label: "Konsumer" },
+];
+
+const RATIOS = [
+  {
+    id: "cof",
+    name: "COF",
+    description: "Cost of Fund · akumulasi sejak Januari",
+    reference: "Semakin kecil semakin baik",
+    higherIsBetter: false,
+  },
+  {
+    id: "coc",
+    name: "COC",
+    description: "Cost of Credit · akumulasi sejak Januari",
+    reference: "Semakin kecil semakin baik",
+    higherIsBetter: false,
+    needsLoans: true,
+  },
+  {
+    id: "cir",
+    name: "CIR",
+    description: "Cost to Income Ratio · bulan berjalan",
+    reference: "Semakin kecil semakin baik",
+    higherIsBetter: false,
+  },
+  {
+    id: "bopo",
+    name: "BOPO",
+    description: "Beban Operasional / Pendapatan Operasional · bulan berjalan",
+    reference: "Ideal 70–90%",
+    higherIsBetter: false,
+  },
+];
+
+const loanSegment = (id) => (detail) => detail.loanBreakdown?.[id]?.points ?? [];
+const trend = (id) => (detail) => detail.trends[id]?.points ?? [];
 
 const DPK_SOURCES = {
   IWS: {
@@ -73,43 +122,23 @@ function toPeriods(details) {
   });
 }
 
-function realChart(details, pick) {
+/** Builds a per-period chart from real points; the axis also fits the target line. */
+function realChart(details, pick, { unit = "rupiah", target = null } = {}) {
   const periods = {};
   for (const id of PERIOD_IDS) {
     const points = pick(details[id]).map((point) => ({ ...point, anomaly: Boolean(point.anomaly) }));
-    periods[id] = { axis: niceAxis(points.map((point) => point.value)), points };
-  }
-  return { unit: "rupiah", target: null, periods };
-}
-
-function placeholderChart(source, datesByPeriod, scale) {
-  const isRupiah = source.unit === "rupiah";
-  const factor = isRupiah ? scale : 1;
-  const target = source.target == null ? null : source.target * factor;
-  const periods = {};
-  for (const id of PERIOD_IDS) {
-    const points = resample(source.values[id].map((value) => value * factor), datesByPeriod[id]);
     const values = points.map((point) => point.value).concat(target == null ? [] : [target]);
-    periods[id] = { axis: isRupiah ? niceAxis(values) : source.axis[id], points };
+    periods[id] = { axis: niceAxis(values), points };
   }
-  return { unit: source.unit, target, periods };
-}
-
-const SMALL_SEGMENT_TYPES = new Set(["KCP", "CABANG"]);
-
-function shareOf(source, share) {
-  return { ...source, values: mapValues(source.values, (values) => values.map((value) => value * share)) };
-}
-
-function loanSources(placeholder, type) {
-  const { Total, Mikro, Konsumer } = placeholder.charts.loan;
-  if (!SMALL_SEGMENT_TYPES.has(type)) return { Total, Mikro, Konsumer };
-  const share = placeholder.smallShareOfMikro;
-  return { Total, Mikro: shareOf(Mikro, 1 - share), Small: shareOf(Mikro, share), Konsumer };
+  return { unit, target, periods };
 }
 
 function mapValues(object, transform) {
   return Object.fromEntries(Object.entries(object).map(([key, value]) => [key, transform(value)]));
+}
+
+function perPeriod(details, read) {
+  return Object.fromEntries(PERIOD_IDS.map((id) => [id, read(details[id])]));
 }
 
 function hasCorporateFunds(details) {
@@ -128,32 +157,69 @@ function sentence(text) {
   return /[.!?]$/.test(text) ? text : `${text}.`;
 }
 
-function toRatios(ratios, hasLoans) {
-  return ratios.map(({ needsLoans, ...ratio }) => ({
-    ...ratio,
-    value: null,
-    change: null,
-    note: needsLoans && !hasLoans ? NO_LOANS_NOTE : PENDING_NOTE,
+/** Loan OS charts per segment, leaving out segments the unit never lent in. */
+function toLoanCharts(details) {
+  const active = LOAN_SEGMENTS.filter(
+    ({ id }) => id === "total" || PERIOD_IDS.some((period) => loanSegment(id)(details[period]).some((point) => point.value > 0))
+  );
+  return Object.fromEntries(active.map(({ id, label }) => [label, realChart(details, loanSegment(id))]));
+}
+
+function toRiskCharts(details) {
+  const base = details["7d"];
+  return Object.fromEntries(
+    RISKS.map(({ id, metric }) => [id, realChart(details, trend(metric), { unit: "percent", target: getKpi(base, metric).targetMax })])
+  );
+}
+
+/** Joins ratio display metadata with the backend values; changes are kept per period. */
+function toRatios(details, hasLoans) {
+  const byId = (detail) => Object.fromEntries((detail.ratios ?? []).map((ratio) => [ratio.id, ratio]));
+  const ratiosByPeriod = perPeriod(details, byId);
+  return RATIOS.map(({ needsLoans, ...meta }) => ({
+    ...meta,
+    value: ratiosByPeriod["7d"][meta.id]?.value ?? null,
+    change: Object.fromEntries(PERIOD_IDS.map((id) => [id, ratiosByPeriod[id][meta.id]?.change ?? null])),
+    note: needsLoans && !hasLoans ? NO_LOANS_NOTE : MISSING_NOTE,
   }));
 }
 
-export function toUkoDashboard(details, placeholder = UKO_PLACEHOLDER) {
+function toLoanKpis(details, alerts, dataDate) {
+  const base = details["7d"];
+  const os = getKpi(base, "kredit");
+  const ckpn = getKpi(base, "ckpn");
+  return {
+    totalOs: {
+      value: os.value,
+      target: os.target ?? null,
+      status: worstLevel(alerts, "kredit"),
+      change: perPeriod(details, (detail) => getKpi(detail, "kredit").change),
+      risks: RISKS.map(({ id, metric }) => {
+        const kpi = getKpi(base, metric);
+        return { id, value: kpi.value, max: kpi.targetMax, status: riskLevel(alerts, kpi) };
+      }),
+    },
+    ckpn: {
+      value: ckpn.value,
+      change: ckpn.change,
+      compareLabel: CKPN_COMPARE_LABEL,
+      sinceLabel: `Total sejak 1 Jan ${dataDate.slice(0, 4)}`,
+    },
+  };
+}
+
+export function toUkoDashboard(details) {
   const base = details["7d"];
   const alerts = toAlerts(base.alerts);
   const dataDate = base.uko.dataAsOf.slice(0, 10);
-  const type = getUnitType(base.uko.name);
-  const hasLoans = unitHasLoans(base.uko.name);
-  const datesByPeriod = Object.fromEntries(PERIOD_IDS.map((id) => [id, dpkTotal(details[id]).map((point) => point.date)]));
-  const dpkKpi = (id) => getDpkKpi(details[id]);
-  const { totalOs, ckpn } = placeholder.kpis;
-  const scale = getPlaceholderScale(base, placeholder);
-  const scaleChart = (source) => placeholderChart(source, datesByPeriod, scale);
+  const hasLoans = hasLending(base);
+  const dpkKpi = getDpkKpi(base);
 
   return {
     unit: {
       code: base.uko.code,
       name: base.uko.name,
-      type,
+      type: getUnitType(base.uko.name),
       area: base.uko.area,
       region: base.uko.region,
       hasLoans,
@@ -169,39 +235,27 @@ export function toUkoDashboard(details, placeholder = UKO_PLACEHOLDER) {
     periods: toPeriods(details),
     kpis: {
       dpk: {
-        value: dpkKpi("7d").value,
-        target: dpkKpi("7d").target ?? null,
+        value: dpkKpi.value,
+        target: dpkKpi.target ?? null,
         status: worstLevel(alerts, "dpk"),
-        change: Object.fromEntries(PERIOD_IDS.map((id) => [id, dpkKpi(id).change])),
+        change: perPeriod(details, (detail) => getDpkKpi(detail).change),
       },
-      totalOs: {
-        ...totalOs,
-        value: totalOs.value * scale,
-        target: null,
-        status: worstLevel(alerts, "kredit"),
-        risks: totalOs.risks.map(({ metric, ...risk }) => ({ ...risk, value: null, status: worstLevel(alerts, metric) })),
-      },
-      ckpn: {
-        ...ckpn,
-        value: ckpn.value * scale,
-        change: ckpn.change * scale,
-        sinceLabel: `Total sejak 1 Jan ${dataDate.slice(0, 4)}`,
-      },
+      ...(hasLoans ? toLoanKpis(details, alerts, dataDate) : {}),
     },
     charts: {
       dpk: mapValues(DPK_SOURCES, (products) => mapValues(products, (pick) => realChart(details, pick))),
-      loan: mapValues(loanSources(placeholder, type), scaleChart),
-      risk: Object.fromEntries(totalOs.risks.map((risk) => [risk.id, null])),
-      ckpn: scaleChart(placeholder.charts.ckpn),
+      loan: hasLoans ? toLoanCharts(details) : {},
+      risk: hasLoans ? toRiskCharts(details) : {},
+      ckpn: hasLoans ? realChart(details, trend("ckpn")) : null,
     },
-    ratios: toRatios(placeholder.ratios, hasLoans),
+    ratios: toRatios(details, hasLoans),
     ratiosAsOf: dataDate,
   };
 }
 
 export function toConditionSummary(detail) {
   const alerts = toAlerts(detail.alerts);
-  const hasLoans = unitHasLoans(detail.uko.name);
+  const hasLoans = hasLending(detail);
   const [top, ...rest] = sortByStatus(alerts.filter((alert) => isActionable(alert.level)));
   const notes = [...rest, ...alerts.filter((alert) => !isActionable(alert.level))];
   const safe = SUMMARY_METRICS.filter((metric) => (hasLoans || !metric.needsLoans) && !alerts.some((alert) => alert.metric === metric.id));
