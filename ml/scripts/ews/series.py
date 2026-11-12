@@ -65,6 +65,7 @@ def build_series(data_dir: Path, offices: pd.Index) -> dict[str, pd.DataFrame]:
         return load_wide(data_dir, relative, offices)
 
     dpk = load("dpk/dpk_dpk_iws_harian.csv")
+    dpk_nws = load("dpk/dpk_dpk_nws_harian.csv")
     loans = load("loan/loan_os_total_harian.csv")
     npl = load("loan/loan_npl_total_harian.csv")
     kol2 = load("loan/loan_kol2_total_harian.csv")
@@ -77,6 +78,7 @@ def build_series(data_dir: Path, offices: pd.Index) -> dict[str, pd.DataFrame]:
     net_interest = trailing_sum(income) - trailing_sum(interest)
     series = {
         "dpk": dpk,
+        "dpk_nws": dpk_nws,
         "kredit": loans,
         "npl": npl / positive_loans,
         "kol2": kol2 / positive_loans,

@@ -27,8 +27,8 @@ export class IngestEwsAlertDto {
   @MaxLength(32)
   metric: string;
 
-  @IsIn(['band', 'drift', 'regime', 'forecast'])
-  rule: 'band' | 'drift' | 'regime' | 'forecast';
+  @IsIn(['history', 'band', 'drift', 'regime', 'forecast'])
+  rule: 'history' | 'band' | 'drift' | 'regime' | 'forecast';
 
   @IsIn(['info', 'warning', 'critical'])
   severity: 'info' | 'warning' | 'critical';

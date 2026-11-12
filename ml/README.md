@@ -130,12 +130,14 @@ first, then compute the ratio**; don't average office ratios.
 `requirements.txt` so the generator's pinned packages never change. In Docker, run
 `docker compose --profile jobs run --rm --build ews`. Nothing schedules it yet: run it after new data arrives.
 
-Metrics per UKO, on business days: DPK, Kredit, NPL and Kol-2 share of OS, plus trailing 30-day CoF, CoC, CIR and
-CKPN built from daily accruals, because year-to-date ratios restart in January and react too slowly. Kantor Kas
-have no loan metrics. Regional Offices are not monitored.
+Metrics per UKO, on business days: the growth metrics DPK IWS, DPK NWS and Total OS, the risk metrics NPL and KOL2
+as a share of Total OS (spec "4. EWS Calculations"), plus trailing 30-day CoF, CoC, CIR and CKPN built from daily
+accruals, because year-to-date ratios restart in January and react too slowly. Kantor Kas have no loan metrics.
+Regional Offices are not monitored.
 
 | Rule | Condition | Severity |
 | ---- | --------- | -------- |
+| `history` | Growth or risk metric more than 1σ from the mean of its previous 12 months, in the adverse direction (below μ for growth, above μ for risk) | warning; critical beyond 2σ |
 | `band` | Adverse log return of at least 2σ on both EWMA (λ = 0.94) and rolling std (n = 30), using volatility up to the day before | warning; critical at 3σ |
 | `drift` | CoF, CoC > 3.5%, CIR > 55%, NPL > 3.5%, Kol-2 > 6.5% for 10 business days | warning; critical for NPL > 5% |
 | `drift` | 20-day average of DPK or Kredit more than 5% below its 60-day peak | warning; critical above 10% |
@@ -145,6 +147,12 @@ have no loan metrics. Regional Offices are not monitored.
 The forecast treats tomorrow's value as lognormal around today's, shifted by the 10-day trend, with GARCH's next-day
 variance (EWMA where GARCH cannot fit). It can warn about limits being approached; sudden shocks and their direction
 stay unpredictable. `reports/ews_evaluation.md` backtests it.
+
+`history` follows the spec's status levels: Normal, Warning beyond μ ∓ 1σ, Critical beyond μ ∓ 2σ, with μ and σ
+taken from the office's own 12 months before the day, so stable series such as DPK NWS react to smaller moves than
+volatile corporate DPK. Its severity is the level on the alert's latest day. The spec's other half, achievement
+against the monthly RKAP target (warning below 100%, critical below 85%), is not implemented because ml/data has no
+RKAP targets yet; the `drift` limits stand in for the maximum NPL and KOL2 until they arrive.
 
 Limits are internal assumptions taken from the healthy ranges above, not regulation. `band` catches sudden shocks
 and fires at about the same rate in every scenario; `drift` is what separates deteriorating offices. An alert
@@ -194,8 +202,13 @@ scripts/eda/
 ├── analysis.py            # integrity checks, compositions, calendar effects, Kol-2 -> NPL lag, scenarios
 └── plots.py               # chart style, palette, formatters, chart builders
 notebooks/eda.ipynb
-tests/test_datagen.py, tests/test_ews.py, tests/test_eda.py
+tests/test_datagen.py, tests/test_ews.py, tests/test_ews_thresholds.py, tests/test_eda.py
 ```
+
+The CI job `ML unit tests (EWS thresholds)` runs the whole `ml/tests` suite on every pull request and on
+`main`, and the staging deploy waits for CI. `tests/test_ews_thresholds.py` pins the limits in
+`scripts/ews/config.py` and checks each rule on both sides of them, so changing a threshold means updating
+`EXPECTED_LIMITS` in that test in the same change.
 
 Each simulation stage has its own random stream (`datagen.RNG_STREAMS`), so changing one stage does not alter
 the random numbers of the others. Reuse the generator via `datagen.simulate()` / `generate_all()` /

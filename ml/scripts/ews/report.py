@@ -84,6 +84,10 @@ def write_report(
         "figures show the pipeline works as designed and are not real detection accuracy. GARCH "
         "parameters are fitted on the full sample; the regime threshold uses past values only.",
         "",
+        "## Days under a 12-month μ ± σ status alert, % per scenario (offices with the metric only)",
+        "",
+        markdown_table(share_of_days(frame, profile, series, "history")),
+        "",
         "## Days under a band alert, % per scenario (offices with the metric only)",
         "",
         markdown_table(share_of_days(frame, profile, series, "band")),
