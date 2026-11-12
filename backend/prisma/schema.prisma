@@ -143,16 +143,17 @@ model EwsAlert {
 }
 
 model User {
-  id        BigInt   @id @default(autoincrement())
-  email     String   @unique @db.VarChar(255)
-  fullName  String   @map("full_name") @db.VarChar(255)
-  role      UserRole
-  regionId  BigInt   @map("region_id")
-  areaId    BigInt?  @map("area_id")
-  ukoId     BigInt?  @map("uko_id")
-  isActive  Boolean  @default(true) @map("is_active")
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id           BigInt   @id @default(autoincrement())
+  email        String   @unique @db.VarChar(255)
+  fullName     String   @map("full_name") @db.VarChar(255)
+  role         UserRole
+  regionId     BigInt   @map("region_id")
+  areaId       BigInt?  @map("area_id")
+  ukoId        BigInt?  @map("uko_id")
+  passwordHash String?  @map("password_hash") @db.VarChar(255)
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   region       Region                    @relation(fields: [regionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   area         Area?                     @relation(fields: [areaId, regionId], references: [id, regionId], onDelete: NoAction, onUpdate: NoAction, map: "fk_users_area")
@@ -161,11 +162,25 @@ model User {
   summaryRuns  SummaryRun[]
   selections   RecommendationSelection[]
   scores       RecommendationScore[]
+  sessions     Session[]
 
   @@index([areaId], map: "ix_users_area")
   @@index([regionId], map: "ix_users_region")
   @@index([ukoId], map: "ix_users_uko")
   @@map("users")
+}
+
+model Session {
+  id        BigInt   @id @default(autoincrement())
+  tokenHash String   @unique @map("token_hash") @db.Char(64)
+  userId    BigInt   @map("user_id")
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([userId], map: "ix_sessions_user")
+  @@map("sessions")
 }
 
 model Metric {

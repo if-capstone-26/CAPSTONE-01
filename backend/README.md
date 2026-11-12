@@ -43,7 +43,23 @@ The API runs on `http://localhost:3000/api` by default.
 
 ## Access control
 
-There is no real login yet. Requests identify the caller with an **`X-User-Id`** header (a `users.id`); `AuthGuard` loads the active user with their UKO, area and region. Missing, malformed or unknown → `401`. Replace the guard with real auth (e.g. JWT) before production. `npm run db:seed` prints the seeded user ids.
+`POST /api/auth/login` (`{ email, password }`) returns `{ token, user }`; send the token as `Authorization: Bearer <token>`. Tokens are opaque, stored only as SHA-256 hashes in `sessions`, expire after `SESSION_TTL_HOURS` (default 12) and are revoked by `POST /api/auth/logout`. Passwords are scrypt-hashed. Wrong email and wrong password give the same `401`; an inactive account gives `403`; 5 failures per email within 15 minutes give `429`.
+
+For dev, a request without a bearer token may still identify the caller with an **`X-User-Id`** header (a `users.id`). Set `AUTH_ALLOW_USER_HEADER=false` to disable it on any shared deployment. Either way `AuthGuard` loads the active user with their UKO, area and region; missing, invalid or expired → `401`.
+
+Demo accounts (`npm run db:seed`, password `Demo1234!` or `SEED_PASSWORD`):
+
+| Email | Role | Scope |
+| --- | --- | --- |
+| `regional.sumut@example.com` | regional | whole region |
+| `area.medan1@example.com` | area | Area MEDAN-1 |
+| `area.medan2@example.com` | area | Area MEDAN-2 |
+| `ops.medan1.utama@example.com` | operational | UKO 1005 (MEDAN-1) |
+| `ops.medan1.kas@example.com` | operational | UKO 1007 (MEDAN-1) |
+| `ops.medan2.utama@example.com` | operational | UKO 1027 (MEDAN-2) |
+| `ops.palembang1.sub@example.com` | operational | UKO 1074 (PALEMBANG-1) |
+
+Log in as `area.medan1` and open `/api/areas/MEDAN-2` (or the reverse) to see the `403` that keeps one area out of another.
 
 Roles form a hierarchy, each seeing everything within its jurisdiction:
 
@@ -82,7 +98,7 @@ src/
 ├── app.module.ts
 ├── generated/prisma/           # generated Prisma client (gitignored)
 ├── prisma/                     # global PrismaModule / PrismaService
-├── auth/                       # X-User-Id guard, @Roles, @CurrentUser, jurisdiction, GET /me
+├── auth/                       # login/logout, sessions, bearer + X-User-Id guard, @Roles, @CurrentUser, jurisdiction, GET /me
 ├── common/                     # serialization helpers, ParseBigIntPipe
 ├── recommendations/            # runs, selections, history, ingest, rules + scoring
 ├── health/                     # health check

@@ -6,6 +6,7 @@ import {
   PrismaClient,
   UserRole,
 } from '../src/generated/prisma/client.js';
+import { hashPassword } from '../src/auth/password.js';
 import { readOffices, resolveMlDataDir } from '../src/uko/data/ml-csv.js';
 
 const prisma = new PrismaClient({
@@ -27,11 +28,13 @@ const REGIONS = [...new Set(OFFICES.map((office) => office.region))].map(
   (name) => ({ code: hierarchyCode(name), name }),
 );
 
-const AREAS = [...new Set(OFFICES.map((office) => office.area))].map((name) => ({
-  code: hierarchyCode(name),
-  name,
-  region: hierarchyCode(OFFICES.find((o) => o.area === name)!.region),
-}));
+const AREAS = [...new Set(OFFICES.map((office) => office.area))].map(
+  (name) => ({
+    code: hierarchyCode(name),
+    name,
+    region: hierarchyCode(OFFICES.find((o) => o.area === name)!.region),
+  }),
+);
 
 const UKOS = OFFICES.map(({ code, name, area }) => ({
   code,
@@ -40,6 +43,9 @@ const UKOS = OFFICES.map(({ code, name, area }) => ({
 }));
 
 const DEMO_REGION = 'REGION-1';
+
+const DEFAULT_SEED_PASSWORD = 'Demo1234!';
+const SEED_PASSWORD = process.env.SEED_PASSWORD || DEFAULT_SEED_PASSWORD;
 
 const USERS = [
   {
@@ -267,7 +273,7 @@ const METRIC_VALUES: Record<string, Record<string, [number, number]>> = {
   },
 };
 
-/** Upserts the ml/data regions, areas and UKOs, and users for every role. */
+/** Upserts the ml/data regions, areas and UKOs, and users for every role with the shared seed password. */
 async function seedHierarchy() {
   const regionIds = new Map<string, bigint>();
   for (const region of REGIONS) {
@@ -307,10 +313,12 @@ async function seedHierarchy() {
     ukoIds.set(uko.code, row.id);
   }
 
+  const passwordHash = await hashPassword(SEED_PASSWORD);
   const users = [];
   for (const { area, uko, ...user } of USERS) {
     const data = {
       ...user,
+      passwordHash,
       regionId: area ? areaRegions.get(area)! : regionIds.get(DEMO_REGION)!,
       areaId: area ? areaIds.get(area)! : null,
       ukoId: uko ? ukoIds.get(uko)! : null,
@@ -418,10 +426,15 @@ async function main() {
   await seedClusters(metrics);
   await seedMetricValues(users, metrics);
   for (const user of users) {
-    console.log(`  user ${user.id}: ${user.fullName} (${user.role})`);
+    console.log(
+      `  user ${user.id}: ${user.email} ${user.fullName} (${user.role})`,
+    );
   }
   console.log(
     `Seeded ${users.length} users, ${UKOS.length} UKOs, ${metrics.length} metrics, ${CLUSTERS.length} cluster templates.`,
+  );
+  console.log(
+    `Login password: ${process.env.SEED_PASSWORD ? '(from SEED_PASSWORD)' : DEFAULT_SEED_PASSWORD}`,
   );
 }
 
