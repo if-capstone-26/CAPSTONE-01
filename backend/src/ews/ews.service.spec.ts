@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { IngestEwsAlertDto, IngestEwsDto } from './dto/ingest-ews.dto.js';
+import { UkoStatus } from '../uko/uko.types.js';
 import { EwsService, toStatus } from './ews.service.js';
 
 const date = (value: string) => new Date(value);
@@ -137,7 +138,8 @@ describe('EwsService.forUko', () => {
 });
 
 describe('toStatus', () => {
-  const make = (severity: 'info' | 'warning' | 'critical') => ({
+  type Severity = 'info' | 'warning' | 'critical';
+  const make = (severity: Severity) => ({
     id: severity,
     severity,
     title: '',
@@ -156,5 +158,29 @@ describe('toStatus', () => {
     const status = toStatus([make('warning'), make('critical')]);
     expect(status.level).toBe('critical');
     expect(status.activeAlerts).toBe(2);
+  });
+
+  // EWS BAB 3: the UKO takes its worst active alert (W1, Q6); Info alerts never raise it (W6).
+  const normal: UkoStatus = { level: 'info', label: 'Normal', activeAlerts: 0 };
+  it.each<{ name: string; severities: Severity[]; expected: UkoStatus }>([
+    { name: 'no alerts (Q6)', severities: [], expected: normal },
+    { name: 'Info only (W6)', severities: ['info', 'info'], expected: normal },
+    {
+      name: 'Warning beside Info (W1, W6)',
+      severities: ['info', 'warning'],
+      expected: { level: 'warning', label: 'Perlu perhatian', activeAlerts: 1 },
+    },
+    {
+      name: 'Critical over Warning and Info (W1, Q6)',
+      severities: ['info', 'warning', 'critical'],
+      expected: { level: 'critical', label: 'Perlu tindakan', activeAlerts: 2 },
+    },
+    {
+      name: 'several Warnings stay Warning (W1)',
+      severities: ['warning', 'warning'],
+      expected: { level: 'warning', label: 'Perlu perhatian', activeAlerts: 2 },
+    },
+  ])('rolls up the UKO level: $name', ({ severities, expected }) => {
+    expect(toStatus(severities.map(make))).toEqual(expected);
   });
 });

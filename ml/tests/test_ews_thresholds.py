@@ -255,7 +255,10 @@ class BandBoundaryTest(unittest.TestCase):
 
 
 class HistoryBoundaryTest(unittest.TestCase):
-    """A value alternating around 1.0 by ±0.1 has μ = 1.0 and σ ≈ 0.1 over the previous 12 months."""
+    """OUT-OF-SPEC for BAB 3 (open question Q0): the 12-month μ ± σ rule comes from FSD §4.2.
+
+    A value alternating around 1.0 by ±0.1 has μ = 1.0 and σ ≈ 0.1 over the previous 12 months.
+    """
 
     YEAR = pd.bdate_range("2025-01-01", periods=400)
     TODAY = 300
