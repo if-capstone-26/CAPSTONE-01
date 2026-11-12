@@ -45,8 +45,16 @@ export function formatPercentFlexible(value, maxDigits = 1) {
   return `${numberFormat(0, maxDigits).format(roundTo(value, maxDigits))}%`;
 }
 
+const POIN_DIGITS = 1;
+const SMALL_POIN_DIGITS = 2;
+
 export function formatPoin(value) {
-  return `${numberFormat(1).format(roundTo(Math.abs(value), 1))} poin`;
+  const abs = Math.abs(value);
+  const rounded = roundTo(abs, POIN_DIGITS);
+  if (abs === 0 || rounded > 0) return `${numberFormat(POIN_DIGITS).format(rounded)} poin`;
+  const small = roundTo(abs, SMALL_POIN_DIGITS);
+  if (small === 0) return `< ${numberFormat(SMALL_POIN_DIGITS).format(10 ** -SMALL_POIN_DIGITS)} poin`;
+  return `${numberFormat(SMALL_POIN_DIGITS).format(small)} poin`;
 }
 
 export function getAchievement(actual, target) {
