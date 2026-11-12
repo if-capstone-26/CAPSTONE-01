@@ -3,7 +3,7 @@ import { formatDate } from "../../utils/format";
 import { getStatus, isActionable, sortByStatus } from "../../utils/status";
 import { alertHeadline } from "./metricText";
 
-export default function AreaAlertPanel({ units, dataDate, onClose, onSelectUnit }) {
+export default function AreaAlertPanel({ units, dataDate, currentCode, onClose, onSelectUnit }) {
   const flagged = sortByStatus(units.filter((unit) => isActionable(unit.status)), (unit) => unit.status);
   const normalCount = units.length - flagged.length;
 
@@ -40,7 +40,7 @@ export default function AreaAlertPanel({ units, dataDate, onClose, onSelectUnit 
         <ul className="max-h-[60vh] divide-y divide-slate-100 overflow-y-auto">
           {flagged.map((unit) => (
             <li key={unit.code}>
-              <AlertRow unit={unit} onSelect={onSelectUnit ? () => select(unit) : null} />
+              <AlertRow unit={unit} isCurrent={unit.code === currentCode} onSelect={onSelectUnit ? () => select(unit) : null} />
             </li>
           ))}
         </ul>
@@ -54,7 +54,7 @@ export default function AreaAlertPanel({ units, dataDate, onClose, onSelectUnit 
   );
 }
 
-function AlertRow({ unit, onSelect }) {
+function AlertRow({ unit, isCurrent, onSelect }) {
   const status = getStatus(unit.status);
   const headline = alertHeadline(unit);
   const content = (
@@ -63,6 +63,7 @@ function AlertRow({ unit, onSelect }) {
         <span className={`rounded px-1.5 py-0.5 text-xs font-medium ${status.badge}`}>{status.label}</span>
         <span className="text-sm font-semibold text-slate-800">{unit.name}</span>
         <span className="text-xs text-slate-500">{unit.code}</span>
+        {isCurrent && <span className="text-xs font-medium text-bri-nusantara">· sedang dibuka</span>}
       </span>
       <span className={`mt-1 block text-sm ${status.text}`}>
         {headline.title}
@@ -70,6 +71,13 @@ function AlertRow({ unit, onSelect }) {
       </span>
     </>
   );
+  if (isCurrent) {
+    return (
+      <div aria-current="page" className="bg-blue-50 px-4 py-3">
+        {content}
+      </div>
+    );
+  }
   if (!onSelect) return <div className="px-4 py-3">{content}</div>;
   return (
     <button

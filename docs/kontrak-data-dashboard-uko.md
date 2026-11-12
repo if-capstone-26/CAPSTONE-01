@@ -154,3 +154,13 @@ Agregasinya ada di `backend/src/area/area-dashboard.ts`; frontend hanya memetaka
 ```
 
 Untuk Kantor Kas, `hasLoans` diisi `false`, lalu `totalOs`, `kol2`, `npl`, dan `ckpn` diisi `null`.
+
+## Drill-down dari dashboard Area (issue #49)
+
+Pimpinan Area bisa klik kartu unit, baris tabel, atau nama unit di dropdown lonceng untuk membuka detail unit di alamat `/unit/:code` (contohnya `/unit/1005`). Halaman ini memakai komponen dashboard UKO yang sama, dalam mode lihat saja.
+
+Data yang dipakai:
+- `GET /uko/:code?period=7d|mtd|ytd`, sama seperti dashboard UKO. Kalau backend membalas 403, frontend menampilkan "Anda tidak memiliki akses ke unit kerja ini". Kalau 404, frontend menampilkan "Data dashboard unit ini belum tersedia".
+- `GET /selections?ukoCode=:code` untuk bagian "Tindakan yang dipilih Pimpinan UKO". Frontend mengambil pilihan dari run terbaru, lalu menampilkan nama pemilih dan waktunya.
+
+Yang belum bisa ditampilkan: kalimat "N rekomendasi lain tidak dipilih" di desain Figma, karena Pimpinan Area belum bisa membaca isi run rekomendasi milik unit (endpoint `/recommendations/runs/:id` hanya untuk Pimpinan UKO). Kalau nanti `GET /selections` ikut mengirim jumlah item di run itu, kalimat ini bisa ditambahkan.
