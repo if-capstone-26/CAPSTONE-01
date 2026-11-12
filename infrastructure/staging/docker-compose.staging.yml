@@ -35,9 +35,14 @@ services:
     image: ghcr.io/if-capstone-26/capstone-01-migrate:${IMAGE_TAG:-staging}
     restart: "no"
     logging: *default-logging
+    # Every deploy migrates, then seeds. The seed only upserts, so rerunning it is safe, and it
+    # keeps the demo accounts' password hashes in sync with SEED_PASSWORD for the login page.
+    command: ["sh", "-c", "npx prisma migrate deploy && npx prisma db seed"]
     environment:
       <<: *database-url
       ML_DATA_DIR: /ml/data
+      # Empty falls back to the seed's documented demo password.
+      SEED_PASSWORD: ${SEED_PASSWORD:-}
     volumes:
       - *ml-data-volume
     depends_on:
@@ -56,6 +61,10 @@ services:
       CORS_ORIGIN: https://${STAGING_DOMAIN:?Set STAGING_DOMAIN in /opt/capstone/.env}
       INGEST_API_KEY: ${INGEST_API_KEY:-}
       ML_DATA_DIR: /ml/data
+      # Staging is shared, so identity comes only from login bearer tokens. This is fixed rather
+      # than read from .env so the dev X-User-Id header can never be turned back on here.
+      AUTH_ALLOW_USER_HEADER: "false"
+      SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-12}
     volumes:
       - *ml-data-volume
     depends_on:
