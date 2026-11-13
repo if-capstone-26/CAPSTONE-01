@@ -104,8 +104,6 @@ services:
       - "443:443"
     environment:
       STAGING_DOMAIN: ${STAGING_DOMAIN:?Set STAGING_DOMAIN in /opt/capstone/.env}
-      BASIC_AUTH_USER: ${BASIC_AUTH_USER:?Set BASIC_AUTH_USER in /opt/capstone/.env}
-      BASIC_AUTH_HASH: ${BASIC_AUTH_HASH:?Set BASIC_AUTH_HASH in /opt/capstone/.env}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
