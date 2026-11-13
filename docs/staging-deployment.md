@@ -12,12 +12,9 @@ GitHub Actions
 
 Internet
   ├─ HTTP :80 ─┐
-  └─ HTTPS :443 ┴─> Caddy (TLS otomatis, Basic Auth)
-                      ├─ /api/health ──────────────> backend:3000
-                      ├─ /api/ingest/* ────────────> backend:3000
-                      ├─ /api/* + Bearer token ────> backend:3000
-                      ├─ /api/* lain (Basic Auth) ─> backend:3000
-                      └─ halaman lain (Basic Auth) > frontend:80
+  └─ HTTPS :443 ┴─> Caddy (TLS otomatis)
+                      ├─ /api/* ─────> backend:3000 (token login, X-Api-Key untuk ingest)
+                      └─ halaman lain > frontend:80 (halaman login aplikasi)
 
 Backend ── jaringan Docker privat ──> PostgreSQL
 Pipeline ML di luar VPS ── HTTPS + X-Api-Key ──> /api/ingest/runs
@@ -41,7 +38,7 @@ Belum ada domain bawaan pada konfigurasi ini. Dapatkan domain dari registrar yan
 
 Nilai `STAGING_DOMAIN` di GitHub Environment dan `/opt/capstone/.env` harus sama dan hanya berisi nama host, tanpa `https://`. Periksa resolusi DNS sebelum deploy, misalnya dengan `dig +short <domain-asli>`.
 
-Caddy mengurus sertifikat dan redirect HTTP ke HTTPS. HTTPS otomatis membutuhkan DNS yang sudah mengarah ke VPS dan port 80/443 terbuka dari internet. Jangan melayani Basic Auth melalui HTTP polos dan jangan memakai `localhost` untuk deployment VPS.
+Caddy mengurus sertifikat dan redirect HTTP ke HTTPS. HTTPS otomatis membutuhkan DNS yang sudah mengarah ke VPS dan port 80/443 terbuka dari internet. Jangan melayani login melalui HTTP polos dan jangan memakai `localhost` untuk deployment VPS.
 
 ## Setup server satu kali
 
@@ -151,13 +148,8 @@ nano /opt/capstone/.env
 chmod 600 /opt/capstone/.env
 ```
 
-Isi nilai sebenarnya hanya di server. Atur `STAGING_DOMAIN` sama dengan GitHub Environment variable. Pilih kredensial database yang kuat dan URL-safe; Compose memakai nilainya di connection URL PostgreSQL. Buat `BASIC_AUTH_HASH` dengan prompt interaktif Caddy:
-
-```bash
-docker run --rm -it caddy:2.11.7-alpine caddy hash-password
-```
-
-Simpan hasil hash pada `BASIC_AUTH_HASH` di `.env`, sebaiknya sebagai nilai single-quoted agar karakter `$` tetap literal, misalnya `BASIC_AUTH_HASH='$2a$...'`. Jangan memasukkan password Basic Auth atau hash ke GitHub variables atau file repository.
+Isi nilai sebenarnya hanya di server. Atur `STAGING_DOMAIN` sama dengan GitHub Environment variable. Pilih kredensial database yang kuat dan URL-safe; Compose memakai nilainya di connection URL PostgreSQL.
+Staging tidak memakai Basic Auth. Satu-satunya sign in adalah halaman login aplikasi. Kalau `.env` lama masih berisi `BASIC_AUTH_USER` dan `BASIC_AUTH_HASH`, keduanya boleh dihapus karena tidak dibaca lagi.
 
 `SEED_PASSWORD` adalah password semua akun demo di halaman login. Kalau kosong, seed memakai password default `Demo1234!` yang tertulis di repository. Untuk staging yang dibagikan ke luar tim, isi dengan password sendiri dan bagikan lewat kanal privat. Karena seed berjalan di setiap deploy, perubahan `SEED_PASSWORD` baru berlaku pada deploy berikutnya. `SESSION_TTL_HOURS` mengatur berapa jam sesi login berlaku (default 12).
 
@@ -204,7 +196,7 @@ Sebelum deploy pertama, pastikan:
 1. DNS A record domain sudah menunjuk ke IPv4 VPS.
 2. Port TCP 80 dan 443 dapat dicapai dari internet.
 3. Nilai `STAGING_DOMAIN` pada Environment GitHub dan `/opt/capstone/.env` identik.
-4. `BASIC_AUTH_USER`, `BASIC_AUTH_HASH`, kredensial PostgreSQL, dan SSH secrets sudah diisi.
+4. Kredensial PostgreSQL dan SSH secrets sudah diisi.
 
 Push/merge ke `main` akan menjalankan CI; setelah CI sukses, `Deploy staging` checkout SHA persis dari CI run, membangun tiga image, menyalin konfigurasi ke `/opt/capstone`, login GHCR dengan `GITHUB_TOKEN` melalui SSH stdin, lalu deploy dan memeriksa `https://<domain-asli>/api/health`. Jika perlu menjalankan manual: **Actions → Deploy staging → Run workflow → main**, hanya setelah CI untuk commit itu sukses.
 
@@ -228,7 +220,7 @@ docker volume rm capstone-staging_db_data
 docker compose up -d
 ```
 
-Buka `https://<domain-asli>`, masukkan Basic Auth, lalu masuk di halaman login dengan salah satu akun demo (lihat `backend/README.md`) dan `SEED_PASSWORD`. `GET /api/health` tidak meminta Basic Auth. `/api/ingest/*` juga melewati Basic Auth agar pipeline ML di luar VPS dapat mengaksesnya, tetapi route ingest tetap memerlukan header `X-Api-Key`.
+Buka `https://<domain-asli>` lalu masuk di halaman login dengan salah satu akun demo (lihat `backend/README.md`) dan `SEED_PASSWORD`. `GET /api/health` terbuka tanpa login. `/api/ingest/*` dapat diakses pipeline ML di luar VPS, tetapi tetap memerlukan header `X-Api-Key`.
 
 ## Alur deploy normal dan rollback
 
@@ -299,12 +291,12 @@ docker compose logs --tail=100 db
 | GHCR push gagal 403 | Periksa `packages: write`, Workflow permissions, dan kebijakan package organisasi. |
 | SSH gagal atau host key berubah | Pastikan secret key cocok dengan `authorized_keys`; verifikasi ulang fingerprint sebelum memperbarui `STAGING_KNOWN_HOSTS`. Jangan mematikan host key checking. |
 | Caddy tidak mendapat sertifikat | Pastikan DNS A record sudah menuju IPv4 VPS, `STAGING_DOMAIN` cocok, serta 80/443 terbuka di UFW dan firewall provider. |
-| Browser meminta Basic Auth terus-menerus | Periksa username/hash Caddy pada `.env`; hash bcrypt harus utuh dan nilai di `.env` single-quoted. |
+| Browser masih memunculkan jendela sign in bawaan browser | `Caddyfile` di VPS masih versi lama dengan `basic_auth`. Jalankan ulang deploy agar `Caddyfile` terbaru tersalin, lalu `docker compose restart proxy`. |
 | Backend tidak healthy | Lihat log `migrate`, `backend`, dan `db`; periksa credential database, migrasi, serta status PostgreSQL. |
 | Ingest mendapat 403 | `INGEST_API_KEY` kosong membuat endpoint nonaktif (403). Konfirmasikan key dan header `X-Api-Key` dengan tim ML. |
 | Ingest mendapat 401 | Key tidak cocok dengan `INGEST_API_KEY`; konfirmasikan format dan rotasi key bersama tim ML. |
 | Login gagal dengan 401 | Email atau password salah. Password semua akun demo adalah `SEED_PASSWORD` (atau `Demo1234!` jika kosong) dari deploy terakhir. Periksa `docker compose logs migrate`. Lima kegagalan per email dalam 15 menit memberi 429. |
-| Setelah login langsung kembali ke halaman login | Sesi kedaluwarsa (`SESSION_TTL_HOURS`) atau request ber-token tidak diteruskan ke backend. Pastikan `Caddyfile` di VPS memuat matcher `@api_bearer` sebelum `basic_auth`. |
+| Setelah login langsung kembali ke halaman login | Sesi kedaluwarsa (`SESSION_TTL_HOURS`) atau request ber-token tidak diteruskan ke backend. |
 | API dashboard mendapat 401 tanpa token | Staging memakai `AUTH_ALLOW_USER_HEADER=false`, jadi header `X-User-Id` selalu ditolak. Masuk lewat halaman login. |
 | Health check deployment timeout | Periksa DNS, sertifikat Caddy, `docker compose ps`, dan log proxy/backend. Workflow juga mencetak log service saat timeout. |
 
@@ -312,8 +304,8 @@ docker compose logs --tail=100 db
 
 - Gunakan hanya data dummy/hasil seed. Jangan masukkan data atau kredensial nasabah.
 - Identitas di staging hanya berasal dari token login. `AUTH_ALLOW_USER_HEADER` ditulis tetap `"false"` di compose (tidak dibaca dari `.env`), jadi header `X-User-Id` tidak bisa dipakai untuk menyamar sebagai user lain.
-- Request API yang membawa `Authorization: Bearer` melewati Basic Auth, karena header itu menggantikan kredensial Basic di browser. Token tetap divalidasi backend. Halaman frontend dan `POST /api/auth/login` tetap di balik Basic Auth, jadi tebakan password dari internet harus lolos Basic Auth lebih dulu.
-- Bypass Caddy untuk `/api/ingest/*` sengaja dibuat terpisah dan diberi komentar. Backend tetap mengunci endpoint dengan `X-Api-Key`. Menghapus dua baris bypass ingest di `Caddyfile` akan membuat ingest juga meminta Basic Auth.
+- Tidak ada Basic Auth di depan situs. Halaman frontend bisa dibuka siapa saja, tetapi semua data hanya keluar dari API setelah login. Endpoint login membatasi 5 kegagalan per email dalam 15 menit (429). Karena halaman login terbuka ke internet, isi `SEED_PASSWORD` dengan password yang kuat, jangan memakai default `Demo1234!`.
+- Backend mengunci `/api/ingest/*` dengan `X-Api-Key`.
 - Pastikan tim ML menyetujui akses internet dan protokol `X-Api-Key`; rotasi `INGEST_API_KEY` jika key pernah terbuka.
 - Jangan jalankan `docker compose down -v` pada staging. Volume database dan sertifikat bersifat persisten.
 - Jangan menerbitkan port database/backend/frontend ke host atau mengandalkan UFW untuk menutupi port container yang sengaja dipublish.
