@@ -14,9 +14,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
     const ids: Record<string, string> = {};
 
     const as = (email: string) => ({ 'X-User-Id': ids[email] });
-    const BUDI = 'ops.medan1.utama@example.com';
-    const SARI = 'ops.medan1.kas@example.com';
-    const HENDRA = 'ops.medan2.utama@example.com';
+    const BUDI = 'ops.medan1.unit@example.com';
+    const SARI = 'ops.medan1.kk@example.com';
+    const HENDRA = 'ops.medan2.kcp@example.com';
     const AREA_MEDAN1 = 'area.medan1@example.com';
     const AREA_MEDAN2 = 'area.medan2@example.com';
     const REGIONAL = 'regional.sumut@example.com';

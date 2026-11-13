@@ -70,32 +70,39 @@ const USERS = [
     uko: null,
   },
   {
-    email: 'ops.medan1.utama@example.com',
+    email: 'ops.medan1.unit@example.com',
     fullName: 'Budi Santoso',
     role: UserRole.operational,
     area: 'MEDAN-1',
     uko: '1005',
   },
   {
-    email: 'ops.medan1.kas@example.com',
+    email: 'ops.medan1.kk@example.com',
     fullName: 'Sari Handayani',
     role: UserRole.operational,
     area: 'MEDAN-1',
     uko: '1007',
   },
   {
-    email: 'ops.medan2.utama@example.com',
+    email: 'ops.medan2.kcp@example.com',
     fullName: 'Hendra Gunawan',
     role: UserRole.operational,
     area: 'MEDAN-2',
     uko: '1027',
   },
   {
-    email: 'ops.palembang1.sub@example.com',
+    email: 'ops.palembang1.kcp@example.com',
     fullName: 'Maya Sari',
     role: UserRole.operational,
     area: 'PALEMBANG-1',
     uko: '1074',
+  },
+  {
+    email: 'ops.medan1.kc@example.com',
+    fullName: 'Andi Nugroho',
+    role: UserRole.operational,
+    area: 'MEDAN-1',
+    uko: '1001',
   },
 ];
 
@@ -247,6 +254,12 @@ const CLUSTERS = [
 const PERIOD = { start: new Date('2026-09-01'), end: new Date('2026-09-08') };
 
 const METRIC_VALUES: Record<string, Record<string, [number, number]>> = {
+  '1001': {
+    DPK: [3_100_000_000, 3_000_000_000],
+    KREDIT: [1_800_000_000, 2_200_000_000],
+    CIR: [68, 65],
+    CKPN: [52_000_000, 50_000_000],
+  },
   '1005': {
     DPK: [1_420_000_000, 1_800_000_000],
     KREDIT: [1_030_000_000, 1_200_000_000],
