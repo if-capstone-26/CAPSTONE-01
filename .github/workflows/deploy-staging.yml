@@ -31,7 +31,6 @@ jobs:
       SOURCE_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
       STAGING_DOMAIN: ${{ vars.STAGING_DOMAIN }}
       VITE_API_URL: ${{ vars.VITE_API_URL || '/api' }}
-      VITE_USER_ID: ${{ vars.VITE_USER_ID }}
 
     steps:
       - name: Check out the CI commit
@@ -57,10 +56,6 @@ jobs:
           }
           [[ "$VITE_API_URL" == "/api" ]] || {
             echo "VITE_API_URL must be /api so the browser uses the same-origin proxy." >&2
-            exit 1
-          }
-          [[ "$VITE_USER_ID" =~ ^[0-9]+$ ]] || {
-            echo "Set VITE_USER_ID to a numeric seeded demo user ID." >&2
             exit 1
           }
           [[ -n "$STAGING_HOST" && -n "$STAGING_USER" ]] || {
@@ -144,7 +139,7 @@ jobs:
           labels: ${{ steps.meta-frontend.outputs.labels }}
           build-args: |
             VITE_API_URL=${{ env.VITE_API_URL }}
-            VITE_USER_ID=${{ env.VITE_USER_ID }}
+            VITE_USER_ID=
 
       - name: Prepare pinned SSH access
         shell: bash
@@ -241,6 +236,17 @@ jobs:
 
           curl --fail --silent --show-error --max-time 10 \
             "https://${STAGING_DOMAIN}/api/health"
+
+          # Staging must only accept login bearer tokens. With the dev header disabled, the guard
+          # rejects X-User-Id before looking the user up, so an unknown id cannot pass by accident.
+          header_check="$(docker compose exec -T backend node -e '
+            fetch("http://127.0.0.1:3000/api/me", { headers: { "X-User-Id": "1" } })
+              .then(async (r) => console.log(r.status, (await r.json()).message))
+              .catch((e) => console.log(0, e.message))')"
+          if [[ "$header_check" != "401 Missing bearer token" ]]; then
+            echo "X-User-Id header is not disabled (GET /api/me answered: $header_check)." >&2
+            exit 1
+          fi
           docker compose ps
           docker image prune --force
           REMOTE

@@ -21,6 +21,16 @@
 		@ml_ingest path /api/ingest/*
 		reverse_proxy @ml_ingest backend:3000
 
+		# API calls made after login carry "Authorization: Bearer <token>". That header replaces the
+		# browser's Basic Auth credentials, so they cannot pass basic_auth and are sent straight to
+		# the backend, which checks the token itself (AUTH_ALLOW_USER_HEADER=false). The login
+		# request has no bearer token, so it still goes through Basic Auth below.
+		@api_bearer {
+			path /api/*
+			header Authorization "Bearer *"
+		}
+		reverse_proxy @api_bearer backend:3000
+
 		# All remaining paths require HTTPS Basic Auth.
 		basic_auth {
 			{$BASIC_AUTH_USER} {$BASIC_AUTH_HASH}
