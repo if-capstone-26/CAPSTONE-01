@@ -1,0 +1,5 @@
+# Anomaly clustering (scripts/run_clustering.py, scripts/clustering/). Not used by Docker yet.
+# Install in a separate venv on top of the generator's pinned packages.
+-r requirements.txt
+scipy==1.13.1
+scikit-learn==1.5.2

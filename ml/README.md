@@ -160,6 +160,36 @@ shows only while it holds on the latest data date, so it clears by itself on rec
 remain as red dots on the chart. CKPN `band` alerts are dropped on days CoC alerts too. GARCH fits
 differ slightly between operating systems, so `regime` counts can vary by a few alerts; other rules do not.
 
+## Anomaly clustering
+
+`scripts/run_clustering.py` groups the 128 UKO by their anomaly pattern on CIR, CoC, CoF, BOPO, CKPN, DPK and
+Kredit, and writes `models/anomaly_clustering.json` (the trained model), `reports/clustering_assignments.csv`
+(one row per UKO) and `reports/clustering_evaluation.md`. It uses `requirements-clustering.txt` (not needed by
+Docker). From the repo root:
+
+```bash
+pip install -r ml/requirements-clustering.txt
+python ml/scripts/run_clustering.py               # latest date; --as-of YYYY-MM-DD for an earlier position, --k N to force k
+```
+
+The approach is hybrid rules + K-Means:
+
+1. **Features** per UKO from the EWS daily series: mean of the trailing-30-day CIR, CoC, CoF and BOPO over the
+   last 60 business days; year-over-year log growth of DPK and Kredit; year-over-year log change of CKPN
+   provisions over 120 business days.
+2. **Anomaly score (rules):** robust z against all UKO, `(value − median) / (MAD × 1.4826)`, adverse direction
+   only, clipped to 0–6. ≥ 1 is an anomaly (warning), ≥ 2 critical, the same 1σ / 2σ levels as the EWS
+   `history` rule. Metrics that do not apply (no loans at Kantor Kas, offices open < 1 year) score 0.
+3. **Clustering:** K-Means on the score vectors, k chosen by silhouette within 4–10, clusters ordered from
+   mildest (0) to most severe.
+4. **Labels (rules):** each cluster is named after up to 3 metrics whose mean score is ≥ 1 (e.g. "CIR tinggi,
+   BOPO tinggi"), otherwise "Normal"; its urgency is the level of its highest mean score.
+
+The model JSON keeps the median / scale per metric and the centroids, so `ClusterModel.load(...).predict(features)`
+assigns new data without refitting. Each cluster also carries its members' median values, which the LLM
+summary (#77) uses as `cluster_median`. Scenarios are used only to evaluate (adjusted Rand index, and the
+share of each scenario whose planted anomaly shows up), never as input.
+
 ## Exploratory data analysis
 
 `notebooks/eda.ipynb` explores every dataset (structure, data quality, DPK, loans, ratios, rates, seasonality,
@@ -201,8 +231,16 @@ scripts/eda/
 ├── stats.py               # descriptive stats, returns, ACF, ADF, hierarchy correlation, outliers
 ├── analysis.py            # integrity checks, compositions, calendar effects, Kol-2 -> NPL lag, scenarios
 └── plots.py               # chart style, palette, formatters, chart builders
+scripts/clustering/
+├── config.py              # windows, score levels, k range, metric catalogue
+├── features.py            # metric values per UKO at one date (on top of ews/series.py)
+├── scoring.py             # robust z anomaly scores (rule layer)
+├── model.py               # K-Means, k by silhouette, rule-based labels, JSON model
+├── evaluate.py            # comparison with the scenario ground truth
+└── report.py              # Markdown report
+scripts/run_clustering.py  # CLI: train + write model, assignments, report
 notebooks/eda.ipynb
-tests/test_datagen.py, tests/test_ews.py, tests/test_ews_thresholds.py, tests/test_eda.py
+tests/test_datagen.py, tests/test_ews.py, tests/test_ews_thresholds.py, tests/test_eda.py, tests/test_clustering.py
 ```
 
 The CI job `ML unit tests (EWS thresholds)` runs the whole `ml/tests` suite on every pull request and on
