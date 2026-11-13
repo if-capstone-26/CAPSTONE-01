@@ -5,8 +5,8 @@ import request from 'supertest';
 import { AppModule } from './../src/app.module.js';
 import { PrismaService } from './../src/prisma/prisma.service.js';
 
-const BUDI = 'ops.medan1.utama@example.com';
-const SARI = 'ops.medan1.kas@example.com';
+const BUDI = 'ops.medan1.unit@example.com';
+const SARI = 'ops.medan1.kk@example.com';
 const AREA_MEDAN1 = 'area.medan1@example.com';
 const AREA_MEDAN2 = 'area.medan2@example.com';
 const REGIONAL = 'regional.sumut@example.com';

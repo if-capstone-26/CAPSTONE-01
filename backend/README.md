@@ -54,10 +54,11 @@ Demo accounts (`npm run db:seed`, password `Demo1234!` or `SEED_PASSWORD`):
 | `regional.sumut@example.com` | regional | whole region |
 | `area.medan1@example.com` | area | Area MEDAN-1 |
 | `area.medan2@example.com` | area | Area MEDAN-2 |
-| `ops.medan1.utama@example.com` | operational | UKO 1005 (MEDAN-1) |
-| `ops.medan1.kas@example.com` | operational | UKO 1007 (MEDAN-1) |
-| `ops.medan2.utama@example.com` | operational | UKO 1027 (MEDAN-2) |
-| `ops.palembang1.sub@example.com` | operational | UKO 1074 (PALEMBANG-1) |
+| `ops.medan1.unit@example.com` | operational | UKO 1005 · UNIT (MEDAN-1) |
+| `ops.medan1.kk@example.com` | operational | UKO 1007 · KK (MEDAN-1) |
+| `ops.medan2.kcp@example.com` | operational | UKO 1027 · KCP (MEDAN-2) |
+| `ops.palembang1.kcp@example.com` | operational | UKO 1074 · KCP (PALEMBANG-1) |
+| `ops.medan1.kc@example.com` | operational | UKO 1001 · KC (MEDAN-1) |
 
 Log in as `area.medan1` and open `/api/areas/MEDAN-2` (or the reverse) to see the `403` that keeps one area out of another.
 

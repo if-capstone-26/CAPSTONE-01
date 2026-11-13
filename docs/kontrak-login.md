@@ -16,7 +16,7 @@ Request:
 
 ```json
 {
-  "email": "ops.medan1.utama@example.com",
+  "email": "ops.medan1.unit@example.com",
   "password": "rahasia"
 }
 ```
@@ -31,7 +31,7 @@ Response 200:
   "user": {
     "id": 4,
     "name": "Budi Santoso",
-    "email": "ops.medan1.utama@example.com",
+    "email": "ops.medan1.unit@example.com",
     "role": "uko"
   }
 }

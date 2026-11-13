@@ -7,7 +7,7 @@ import { AppModule } from './../src/app.module.js';
 const PASSWORD = process.env.SEED_PASSWORD || 'Demo1234!';
 const AREA_MEDAN1 = 'area.medan1@example.com';
 const AREA_MEDAN2 = 'area.medan2@example.com';
-const BUDI = 'ops.medan1.utama@example.com';
+const BUDI = 'ops.medan1.unit@example.com';
 
 describe.skipIf(!process.env.DATABASE_URL)(
   'Auth (e2e, requires a seeded database)',
