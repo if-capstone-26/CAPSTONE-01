@@ -9,10 +9,10 @@ from .config import ANOMALY_WARNING, MAD_TO_SIGMA, METRIC_BY_CODE, METRIC_CODES,
 
 
 def fit_reference(features: pd.DataFrame) -> dict[str, dict[str, float]]:
-    """Median and robust spread (MAD × 1.4826, std as fallback) of each metric across offices."""
+    """Median and robust spread (MAD × 1.4826, std as fallback) of each metric over the offices' finite values."""
     reference = {}
     for code in METRIC_CODES:
-        values = features[code].dropna()
+        values = features[code][np.isfinite(features[code])]
         median = float(values.median())
         scale = float((values - median).abs().median() * MAD_TO_SIGMA)
         if not np.isfinite(scale) or scale == 0:
@@ -24,7 +24,8 @@ def fit_reference(features: pd.DataFrame) -> dict[str, dict[str, float]]:
 def anomaly_scores(features: pd.DataFrame, reference: dict[str, dict[str, float]]) -> pd.DataFrame:
     """Robust z per metric, counted only in the adverse direction and clipped to [0, SCORE_CAP].
 
-    A metric that does not apply (no loans, office too new) scores 0: no evidence of an anomaly.
+    An infinite value in the adverse direction (denominator <= 0, balance fallen to 0) scores SCORE_CAP.
+    NaN means the metric does not apply to the office (no lending, too new) and scores 0.
     """
     scores = pd.DataFrame(index=features.index)
     for code in METRIC_CODES:

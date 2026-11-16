@@ -174,18 +174,28 @@ python ml/scripts/run_clustering.py               # latest date; --as-of YYYY-MM
 
 The approach is hybrid rules + K-Means:
 
-1. **Features** per UKO from the EWS daily series: mean of the trailing-30-day CIR, CoC, CoF and BOPO over the
-   last 60 business days; year-over-year log growth of DPK and Kredit; year-over-year log change of CKPN
-   provisions over 120 business days.
+1. **Features** per UKO, cut by date from the raw daily CSVs (a source that does not cover a window fails
+   loudly). The current condition is the last 90 calendar days (`RECENT_DAYS`): CIR, CoC, CoF and BOPO are
+   computed once from components summed over that window; CKPN is the log change of the provision rate of
+   that window against the 180 days just before it. DPK and Kredit are the log growth of the last 30 days'
+   mean balance against a stable baseline, the 90-day mean centred on the same days a year earlier, so a
+   one-off spike last year does not become a base effect.
 2. **Anomaly score (rules):** robust z against all UKO, `(value − median) / (MAD × 1.4826)`, adverse direction
    only, clipped to 0–6. ≥ 1 is an anomaly (warning), ≥ 2 critical, the same 1σ / 2σ levels as the EWS
-   `history` rule. Metrics that do not apply (no loans at Kantor Kas, offices open < 1 year) score 0.
-3. **Clustering:** K-Means on the score vectors, k chosen by silhouette within 4–10, clusters ordered from
-   mildest (0) to most severe.
-4. **Labels (rules):** each cluster is named after up to 3 metrics whose mean score is ≥ 1 (e.g. "CIR tinggi,
-   BOPO tinggi"), otherwise "Normal"; its urgency is the level of its highest mean score.
+   `history` rule. The worst cases score 6 directly: a denominator ≤ 0 (net interest income or operating income
+   ≤ 0 for CIR / BOPO, no loans left for CoC) and DPK / Kredit that fell to 0 from a positive baseline. Only
+   metrics that do not apply score 0: lending metrics (`lending_only`) at Kantor Kas or at offices without
+   loans since the start of the baseline, and metrics whose window starts before the office opened.
+3. **Clustering:** K-Means on the score vectors. Without `--k`, k is the highest silhouette within 4–10 among
+   the k whose clusters name every metric that is critical at ≥ 5 UKO (silhouette alone is nearly flat and
+   would fold a common anomaly type into Normal). With `--k`, only that k is fitted.
+4. **Labels (rules):** centres with every score < 1 are merged into one "Normal" cluster (id 0); the other
+   centres become anomaly clusters, mildest first, named after up to 3 metrics whose centre score is ≥ 1
+   (e.g. "CIR tinggi, BOPO tinggi"); their urgency is the level of the highest centre score. Every assignment
+   comes from nearest-centre prediction, so the sizes in the JSON match the CSV.
 
-The model JSON keeps the median / scale per metric and the centroids, so `ClusterModel.load(...).predict(features)`
+The model JSON keeps the median / scale per metric and the K-Means centres of each cluster, so
+`ClusterModel.load(...).predict(features)`
 assigns new data without refitting. Each cluster also carries its members' median values, which the LLM
 summary (#77) uses as `cluster_median`. Scenarios are used only to evaluate (adjusted Rand index, and the
 share of each scenario whose planted anomaly shows up), never as input.
@@ -233,7 +243,7 @@ scripts/eda/
 └── plots.py               # chart style, palette, formatters, chart builders
 scripts/clustering/
 ├── config.py              # windows, score levels, k range, metric catalogue
-├── features.py            # metric values per UKO at one date (on top of ews/series.py)
+├── features.py            # metric values per UKO at one date, date-based windows on the raw CSVs
 ├── scoring.py             # robust z anomaly scores (rule layer)
 ├── model.py               # K-Means, k by silhouette, rule-based labels, JSON model
 ├── evaluate.py            # comparison with the scenario ground truth

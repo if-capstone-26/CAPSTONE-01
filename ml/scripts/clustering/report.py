@@ -9,24 +9,36 @@ import pandas as pd
 from .config import (
     ANOMALY_CRITICAL,
     ANOMALY_WARNING,
-    CKPN_DAYS,
+    BASELINE_DAYS,
+    CKPN_BASELINE_DAYS,
+    GROWTH_DAYS,
     K_RANGE,
     METRIC_BY_CODE,
-    RATIO_DAYS,
+    MIN_ANOMALY_GROUP,
+    NON_LENDING_TYPES,
+    RECENT_DAYS,
     SCORE_CAP,
     YEAR_LAG,
 )
 from .evaluate import agreement, crosstab, detection
 from .model import ClusterModel
 
+RATIO_TEXT = f"dihitung sekali dari komponen yang dijumlah selama {RECENT_DAYS} hari kalender terakhir"
+GROWTH_TEXT = (
+    f"pertumbuhan log rata-rata saldo {GROWTH_DAYS} hari terakhir vs rata-rata {BASELINE_DAYS} hari "
+    f"yang berpusat di tanggal yang sama {YEAR_LAG} hari sebelumnya"
+)
 FEATURE_TEXT = {
-    "cir": f"rata-rata CIR trailing 30 hari selama {RATIO_DAYS} hari kerja terakhir",
-    "coc": f"rata-rata CoC trailing 30 hari selama {RATIO_DAYS} hari kerja terakhir",
-    "cof": f"rata-rata CoF trailing 30 hari selama {RATIO_DAYS} hari kerja terakhir",
-    "bopo": f"rata-rata BOPO trailing 30 hari selama {RATIO_DAYS} hari kerja terakhir",
-    "ckpn": f"perubahan log beban CKPN {CKPN_DAYS} hari kerja terakhir vs periode yang sama {YEAR_LAG} hari kerja sebelumnya",
-    "dpk": "pertumbuhan log saldo DPK year-over-year (rata-rata 20 hari kerja)",
-    "kredit": "pertumbuhan log outstanding kredit year-over-year (rata-rata 20 hari kerja)",
+    "cir": f"beban non-bunga / pendapatan bunga bersih, {RATIO_TEXT}",
+    "coc": f"beban CKPN disetahunkan / rata-rata outstanding kredit, {RATIO_TEXT}",
+    "cof": f"beban bunga disetahunkan / rata-rata DPK, {RATIO_TEXT}",
+    "bopo": f"beban operasional / pendapatan operasional, {RATIO_TEXT}",
+    "ckpn": (
+        f"perubahan log laju beban CKPN harian {RECENT_DAYS} hari terakhir vs {CKPN_BASELINE_DAYS} hari "
+        "tepat sebelumnya"
+    ),
+    "dpk": f"{GROWTH_TEXT} (DPK)",
+    "kredit": f"{GROWTH_TEXT} (outstanding kredit)",
 }
 
 
@@ -42,6 +54,8 @@ def percent(value: float | None, digits: int = 1) -> str:
     """Formats a fraction as a percentage with the Indonesian decimal comma."""
     if value is None or pd.isna(value):
         return "–"
+    if value in (float("inf"), float("-inf")):
+        return "∞" if value > 0 else "−∞"
     return f"{value * 100:.{digits}f}%".replace(".", ",")
 
 
@@ -64,18 +78,29 @@ def method_table() -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def k_table(model: ClusterModel, k: int) -> pd.DataFrame:
+def k_table(model: ClusterModel) -> pd.DataFrame:
     frame = pd.DataFrame(model.k_selection)
-    frame["Dipilih"] = frame["k"].map(lambda value: "✅" if value == k else "")
+    frame["Dipilih"] = frame["k"].map(lambda value: "✅" if value == model.k else "")
     frame["silhouette"] = frame["silhouette"].map(lambda v: number(v, 3))
     frame["inertia"] = frame["inertia"].map(lambda v: number(v, 1))
-    return frame.rename(columns={"silhouette": "Silhouette", "inertia": "Inertia"})
+    frame["missing"] = frame["missing"].map(
+        lambda codes: ", ".join(METRIC_BY_CODE[c].label for c in codes) if codes else "–"
+    )
+    return frame.rename(
+        columns={"silhouette": "Silhouette", "inertia": "Inertia", "missing": "Anomali wajib tanpa klaster"}
+    )
 
 
 def profile_table(model: ClusterModel) -> pd.DataFrame:
     rows = []
     for cluster in model.clusters:
-        row = {"Klaster": cluster.id, "Label": cluster.label, "Urgensi": cluster.urgency, "Jumlah UKO": cluster.size}
+        row = {
+            "Klaster": cluster.id,
+            "Label": cluster.label,
+            "Urgensi": cluster.urgency,
+            "Jumlah UKO": cluster.size,
+            "Pusat K-Means": len(cluster.centers),
+        }
         for code in model.metrics:
             row[f"Skor {METRIC_BY_CODE[code].label}"] = number(cluster.centroid[code])
         rows.append(row)
@@ -102,8 +127,7 @@ def office_type_table(rows: pd.DataFrame) -> pd.DataFrame:
 
 def write_report(path: Path, model: ClusterModel, rows: pd.DataFrame, scenario: pd.Series) -> None:
     """Writes the clustering report as Markdown."""
-    k = len(model.clusters)
-    chosen = next(row for row in model.k_selection if row["k"] == k)
+    chosen = next(row for row in model.k_selection if row["k"] == model.k)
     scores = agreement(scenario.reindex(rows.index), rows["cluster_id"])
     detected = detection(model, scenario, rows)
     for column in ("Terdeteksi lewat klaster", "Terdeteksi lewat skor UKO"):
@@ -114,23 +138,37 @@ def write_report(path: Path, model: ClusterModel, rows: pd.DataFrame, scenario: 
         "# Evaluasi Anomaly Clustering UKO",
         "",
         f"Dibuat oleh `scripts/run_clustering.py` (model `{model.version}`) untuk posisi **{model.as_of}**: "
-        f"{len(rows)} UKO dikelompokkan ke **{k} klaster** (silhouette {number(chosen['silhouette'], 3)}). "
-        "Regional Office tidak ikut karena bukan UKO.",
+        f"{len(rows)} UKO dikelompokkan ke **{len(model.clusters)} klaster** dari K-Means k = {model.k} "
+        f"(silhouette {number(chosen['silhouette'], 3)}). Regional Office tidak ikut karena bukan UKO.",
         "",
         "## Metode",
         "",
         "Hybrid **rules + K-Means**:",
         "",
-        "1. **Fitur.** Satu nilai per metrik per UKO, dihitung dari seri harian EWS (`scripts/ews/series.py`).",
+        f"1. **Fitur.** Satu nilai per metrik per UKO, dipotong berdasarkan tanggal dari CSV harian. Kondisi terkini "
+        f"= {RECENT_DAYS} hari kalender terakhir; pertumbuhan DPK / Kredit dibandingkan dengan baseline rata-rata "
+        "musim yang sama setahun sebelumnya supaya lonjakan sesaat tahun lalu tidak menjadi base effect.",
         f"2. **Skor anomali (rules).** Robust z terhadap semua UKO: (nilai − median) / (MAD × 1,4826), hanya ke arah "
         f"buruk, dipotong ke 0–{number(SCORE_CAP, 0)}. Skor ≥ {number(ANOMALY_WARNING, 0)} = anomali (warning), "
-        f"≥ {number(ANOMALY_CRITICAL, 0)} = critical, sama dengan level 1σ / 2σ rule `history` di EWS. Metrik yang "
-        "tidak berlaku (Kantor Kas tanpa kredit, kantor yang buka < 1 tahun untuk fitur tahunan) diberi skor 0.",
-        f"3. **Clustering.** K-Means pada vektor skor; k dipilih dari {K_RANGE.start}–{K_RANGE.stop - 1} dengan "
-        "silhouette tertinggi. Klaster diurutkan dari yang paling ringan (0) ke yang paling berat.",
-        "4. **Label (rules).** Klaster dinamai dari maksimal 3 metrik dengan skor rata-rata ≥ 1 "
-        "(mis. \"CIR tinggi, BOPO tinggi\"); tanpa metrik seperti itu namanya \"Normal\". Urgensi klaster = level "
-        "skor rata-rata tertingginya.",
+        f"≥ {number(ANOMALY_CRITICAL, 0)} = critical, sama dengan level 1σ / 2σ rule `history` di EWS. Kasus "
+        f"terburuk langsung mendapat skor {number(SCORE_CAP, 0)}: penyebut ≤ 0 (pendapatan bunga bersih atau "
+        "pendapatan operasional ≤ 0 untuk CIR / BOPO, kredit habis untuk CoC) dan saldo DPK / Kredit yang turun "
+        "ke 0 dari baseline positif. Skor 0 hanya untuk metrik yang memang tidak berlaku: metrik kredit di "
+        f"{', '.join(t.title() for t in NON_LENDING_TYPES)} atau UKO tanpa kredit sejak awal baseline, dan "
+        "UKO yang dibuka setelah awal window metrik itu.",
+        "3. **Clustering.** K-Means pada vektor skor; "
+        + (
+            f"k dipilih dari {K_RANGE.start}–{K_RANGE.stop - 1}: silhouette tertinggi di antara k yang "
+            f"klasternya menamai setiap metrik yang critical di ≥ {MIN_ANOMALY_GROUP} UKO (silhouette di rentang "
+            "ini hampir datar, sehingga tanpa syarat ini satu jenis anomali yang umum bisa terlebur ke Normal)."
+            if model.k_selected_by == "silhouette"
+            else f"k = {model.k} ditetapkan lewat `--k`."
+        )
+        + " Pusat yang semua skornya < 1 digabung menjadi satu klaster \"Normal\" (id 0); pusat lain menjadi "
+        "klaster anomali, diurutkan dari yang paling ringan ke yang paling berat. Penempatan UKO selalu lewat "
+        "pusat terdekat, sehingga jumlah anggota di model JSON sama dengan CSV.",
+        "4. **Label (rules).** Klaster anomali dinamai dari maksimal 3 metrik dengan skor pusat ≥ 1 "
+        "(mis. \"CIR tinggi, BOPO tinggi\"). Urgensi klaster = level skor pusat tertingginya.",
         "",
         "Skenario di `meta/uko_profile.csv` hanya dipakai untuk evaluasi di bawah, tidak pernah menjadi input.",
         "",
@@ -138,7 +176,7 @@ def write_report(path: Path, model: ClusterModel, rows: pd.DataFrame, scenario: 
         "",
         "## Pemilihan jumlah klaster",
         "",
-        markdown_table(k_table(model, k)),
+        markdown_table(k_table(model)),
         "",
         "## Profil klaster",
         "",
@@ -146,7 +184,7 @@ def write_report(path: Path, model: ClusterModel, rows: pd.DataFrame, scenario: 
         "",
         markdown_table(profile_table(model)),
         "",
-        "Median nilai metrik anggota klaster (rasio dalam %, DPK / Kredit / CKPN = perubahan log year-over-year):",
+        "Median nilai metrik anggota klaster (rasio dalam %, DPK / Kredit / CKPN = perubahan log, ∞ = penyebut ≤ 0):",
         "",
         markdown_table(median_table(model)),
         "",
@@ -157,8 +195,10 @@ def write_report(path: Path, model: ClusterModel, rows: pd.DataFrame, scenario: 
         "## Evaluasi terhadap skenario",
         "",
         f"Adjusted Rand index **{number(scores['ari'], 3)}**, NMI **{number(scores['nmi'], 3)}**. Nilai ini wajar "
-        "di bawah 1: skenario `pemulihan` sudah pulih di akhir data, `korporat_volatil` adalah volatilitas harian "
-        "yang tidak diukur oleh fitur level, dan sebagian kantor berskenario mendapat parameter acak yang ringan. "
+        "di bawah 1: skenario `pemulihan` sudah pulih di akhir data (fitur hanya melihat kondisi terkini), "
+        "`korporat_volatil` adalah volatilitas harian yang tidak diukur oleh fitur level, `tumbuh_agresif` saat ini "
+        "terutama terlihat sebagai kredit yang tumbuh cepat (arah baik) dengan CoC yang baru sedikit naik, dan "
+        "sebagian kantor berskenario mendapat parameter acak yang ringan. "
         "Ukuran yang lebih relevan adalah apakah anomali yang ditanam ikut muncul:",
         "",
         markdown_table(detected),
