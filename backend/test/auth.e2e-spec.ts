@@ -3,11 +3,12 @@ import { Test } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { AppModule } from './../src/app.module.js';
+import { SEED_PASSWORD, SEED_USERS } from './support/seed-users.js';
 
-const PASSWORD = process.env.SEED_PASSWORD || 'Demo1234!';
-const AREA_MEDAN1 = 'area.medan1@example.com';
-const AREA_MEDAN2 = 'area.medan2@example.com';
-const BUDI = 'ops.medan1.unit@example.com';
+const PASSWORD = SEED_PASSWORD;
+const AREA_MEDAN1 = SEED_USERS.areaMedan1;
+const AREA_MEDAN2 = SEED_USERS.areaMedan2;
+const BUDI = SEED_USERS.budi;
 
 describe.skipIf(!process.env.DATABASE_URL)(
   'Auth (e2e, requires a seeded database)',

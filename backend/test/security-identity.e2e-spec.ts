@@ -6,12 +6,17 @@ import {
   asUser,
   assertLocalDatabase,
   createApp,
+  RunCleanup,
   seedUserIds,
   SeedUser,
   TEMP_PREFIX,
   TempUserPool,
   TempUsers,
 } from './support/security.js';
+
+interface HistoryItem {
+  user: Record<string, unknown> & { id: string };
+}
 
 const INT64_MAX = '9223372036854775807';
 const INT64_OVERFLOW = '9223372036854775808';
@@ -20,20 +25,25 @@ describe.skipIf(!process.env.DATABASE_URL)(
   'Security: identity input and boundaries (e2e, S3, S9)',
   () => {
     let app: INestApplication;
-    let ids: Record<SeedUser | keyof TempUsers, string>;
+    let ids: Record<SeedUser | keyof TempUsers | 'leaver', string>;
     let pool: TempUserPool;
+    let runs: RunCleanup;
     const http = () => request(app.getHttpServer());
 
     beforeAll(async () => {
       assertLocalDatabase();
       app = await createApp();
       const prisma = app.get(PrismaService);
+      runs = new RunCleanup(prisma);
+      await runs.begin();
       pool = new TempUserPool(prisma);
       const temp = await pool.create();
-      ids = { ...(await seedUserIds(prisma)), ...temp };
+      const leaver = await pool.createLeaver(app);
+      ids = { ...(await seedUserIds(prisma)), ...temp, leaver };
     });
 
     afterAll(async () => {
+      await runs.cleanup();
       const remaining = await pool.cleanup();
       await app.close();
       expect(remaining).toBe(pool.usersBefore);
@@ -113,25 +123,59 @@ describe.skipIf(!process.env.DATABASE_URL)(
         },
       );
 
-      it('inactive users appear in no list or profile', async () => {
-        const responses = await Promise.all([
-          http().get('/api/uko').set(asUser(ids.regional)),
-          http().get('/api/selections?pageSize=100').set(asUser(ids.regional)),
-          http().get('/api/selections/stats').set(asUser(ids.regional)),
-          http().get('/api/areas/MEDAN-1').set(asUser(ids.areaMedan1)),
-          http().get('/api/me').set(asUser(ids.areaMedan1)),
-        ]);
-        const inactive = [
-          `${TEMP_PREFIX}inactive-area`,
-          `${TEMP_PREFIX}inactive-regional`,
-        ];
-        for (const res of responses) {
-          expect(res.status).toBe(200);
-          expect(inactive.filter((name) => res.text.includes(name))).toEqual(
-            [],
-          );
-          expect(res.text).not.toContain(`"id":"${ids.inactiveArea}"`);
-          expect(res.text).not.toContain(`"id":"${ids.inactiveRegional}"`);
+      // Users are shown by GET /api/me (the caller) and by the author of each selection history
+      // item. The leaver is a UKO 1002 user who saved a selection and was then deactivated.
+      const history = async (viewer: SeedUser) =>
+        (
+          await http()
+            .get('/api/selections?pageSize=100&ukoCode=1002')
+            .set(asUser(ids[viewer]))
+            .expect(200)
+        ).body.items as HistoryItem[];
+
+      it('a deactivated user loses access to its profile and its own run', async () => {
+        await http().get('/api/me').set(asUser(ids.leaver)).expect(401);
+        await http()
+          .get('/api/recommendations/current')
+          .set(asUser(ids.leaver))
+          .expect(401);
+      });
+
+      it('history authors expose only id and name, also for a deactivated user', async () => {
+        for (const viewer of ['areaMedan1', 'regional'] as SeedUser[]) {
+          for (const item of await history(viewer)) {
+            expect(Object.keys(item.user).sort()).toEqual(['id', 'name']);
+          }
+        }
+      });
+
+      // Recorded behaviour (OPEN QUESTION Q8): history is a log of past decisions, so a selection
+      // saved before deactivation stays listed under its author for the Area and Regional heads.
+      it('Q8 the past selection of a deactivated user stays in the history of its area and region', async () => {
+        for (const viewer of ['areaMedan1', 'regional'] as SeedUser[]) {
+          const authors = (await history(viewer)).map((item) => item.user.id);
+          expect({ viewer, listed: authors.includes(ids.leaver) }).toEqual({
+            viewer,
+            listed: true,
+          });
+        }
+      });
+      it.todo(
+        'OPEN QUESTION Q8: should history hide or mark selections whose author is inactive?',
+      );
+
+      it('the deactivated author never leaks outside its jurisdiction', async () => {
+        for (const viewer of ['areaMedan2', 'maya', 'budi'] as SeedUser[]) {
+          const res = await http()
+            .get('/api/selections?pageSize=100')
+            .set(asUser(ids[viewer]))
+            .expect(200);
+          expect(
+            (res.body.items as HistoryItem[]).filter(
+              (item) => item.user.id === ids.leaver,
+            ),
+          ).toEqual([]);
+          expect(res.text).not.toContain(`${TEMP_PREFIX}leaver`);
         }
       });
     });

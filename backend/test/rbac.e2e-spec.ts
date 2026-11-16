@@ -4,12 +4,13 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { AppModule } from './../src/app.module.js';
 import { PrismaService } from './../src/prisma/prisma.service.js';
+import { SEED_USERS } from './support/seed-users.js';
 
-const BUDI = 'ops.medan1.unit@example.com';
-const SARI = 'ops.medan1.kk@example.com';
-const AREA_MEDAN1 = 'area.medan1@example.com';
-const AREA_MEDAN2 = 'area.medan2@example.com';
-const REGIONAL = 'regional.sumut@example.com';
+const BUDI = SEED_USERS.budi;
+const SARI = SEED_USERS.sari;
+const AREA_MEDAN1 = SEED_USERS.areaMedan1;
+const AREA_MEDAN2 = SEED_USERS.areaMedan2;
+const REGIONAL = SEED_USERS.regional;
 
 describe.skipIf(!process.env.DATABASE_URL)(
   'RBAC (e2e, requires a seeded database)',
