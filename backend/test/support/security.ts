@@ -4,27 +4,39 @@ import request from 'supertest';
 import { AppModule } from '../../src/app.module.js';
 import { UserRole } from '../../src/generated/prisma/client.js';
 import { PrismaService } from '../../src/prisma/prisma.service.js';
+import { SEED_PASSWORD, SEED_USERS, SeedUser } from './seed-users.js';
 
-/** The one place that injects the caller's identity; swap it when real authentication lands (S10). */
+export { SEED_PASSWORD, SEED_USERS };
+export type { SeedUser };
+
+/** Identity through the dev X-User-Id header (allowed unless AUTH_ALLOW_USER_HEADER=false). */
 export const asUser = (id: string | bigint) => ({ 'X-User-Id': String(id) });
 
-/** Seeded users (prisma/seed.ts). */
-export const SEED = {
-  regional: 'regional.sumut@example.com', // REGION-1
-  areaMedan1: 'area.medan1@example.com',
-  areaMedan2: 'area.medan2@example.com',
-  budi: 'ops.medan1.utama@example.com', // UKO 1005, MEDAN-1
-  sari: 'ops.medan1.kas@example.com', // UKO 1007, MEDAN-1
-  hendra: 'ops.medan2.utama@example.com', // UKO 1027, MEDAN-2
-  maya: 'ops.palembang1.sub@example.com', // UKO 1074, PALEMBANG-1, REGION-2
-} as const;
-export type SeedUser = keyof typeof SEED;
+/** Identity through a bearer token from POST /api/auth/login. */
+export const asBearer = (token: string) => ({
+  Authorization: `Bearer ${token}`,
+});
+
+/** Logs a seeded account in with its real password and returns the bearer token. */
+export async function loginToken(
+  app: INestApplication,
+  email: string,
+  password = SEED_PASSWORD,
+): Promise<string> {
+  const res = await request(app.getHttpServer())
+    .post('/api/auth/login')
+    .send({ email, password })
+    .expect(200);
+  return res.body.token as string;
+}
 
 /** UKO codes per area and region, from ml/data/meta/uko_profile.csv (16 per area, 64 per region). */
 const range = (from: number, to: number) =>
   Array.from({ length: to - from + 1 }, (_, i) => String(from + i));
 export const MEDAN1_CODES = range(1001, 1016);
 export const PALEMBANG1_CODES = range(1065, 1080);
+export const REGION1_CODES = range(1001, 1064);
+export const REGION2_CODES = range(1065, 1128);
 export const REGION1_NAME = 'Region 1 (Sumatera Utara)';
 export const REGION2_NAME = 'Region 2 (Sumatera Selatan)';
 export const UKOS_PER_REGION = 64;
@@ -62,13 +74,13 @@ export async function seedUserIds(
   prisma: PrismaService,
 ): Promise<Record<SeedUser, string>> {
   const users = await prisma.user.findMany({
-    where: { email: { in: Object.values(SEED) } },
+    where: { email: { in: Object.values(SEED_USERS) } },
   });
   const byEmail = new Map(users.map((u) => [u.email, u.id.toString()]));
   const ids = Object.fromEntries(
-    Object.entries(SEED).map(([key, email]) => [key, byEmail.get(email)]),
+    Object.entries(SEED_USERS).map(([key, email]) => [key, byEmail.get(email)]),
   );
-  const missing = Object.keys(SEED).filter((key) => !ids[key]);
+  const missing = Object.keys(SEED_USERS).filter((key) => !ids[key]);
   if (missing.length) {
     throw new Error(
       `Seed users missing: ${missing.join(', ')}; run prisma db seed`,
@@ -158,10 +170,68 @@ export class TempUserPool {
     };
   }
 
+  /**
+   * An operational user of UKO 1002 (MEDAN-1) who saved a selection while active and was then
+   * deactivated, like an employee who left. Run RunCleanup before cleanup(): the run and selection
+   * reference the user.
+   */
+  async createLeaver(app: INestApplication): Promise<string> {
+    const uko = await this.prisma.uko.findUniqueOrThrow({
+      where: { code: '1002' },
+    });
+    const tag = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+    const user = await this.prisma.user.create({
+      data: {
+        email: `${TEMP_PREFIX}leaver-${tag}@example.com`,
+        fullName: `${TEMP_PREFIX}leaver`,
+        role: UserRole.operational,
+        regionId: uko.regionId,
+        areaId: uko.areaId,
+        ukoId: uko.id,
+        isActive: true,
+      },
+    });
+    // A run is built from the caller's own metric_values, which the seed writes only for the
+    // demo accounts; borrow Budi's figures (same area and region).
+    const budi = await this.prisma.user.findUniqueOrThrow({
+      where: { email: SEED_USERS.budi },
+      include: { metricValues: true },
+    });
+    await this.prisma.metricValue.createMany({
+      data: budi.metricValues.map(({ id: _id, recordedAt: _at, ...row }) => ({
+        ...row,
+        userId: user.id,
+      })),
+    });
+    await ensureSelection(app, user.id.toString());
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { isActive: false },
+    });
+    return user.id.toString();
+  }
+
   /** Deletes every temporary user and returns the users row count that remains. */
   async cleanup(): Promise<number> {
-    await this.prisma.user.deleteMany({
-      where: { email: { startsWith: TEMP_PREFIX } },
+    const temp = { email: { startsWith: TEMP_PREFIX } };
+    // Normally RunCleanup already removed these; this covers leftovers of an interrupted run.
+    await this.prisma.$transaction(async (tx) => {
+      const runs = await tx.summaryRun.findMany({
+        where: { user: temp },
+        select: { id: true },
+      });
+      const runIds = runs.map((run) => run.id);
+      await tx.recommendationSelection.deleteMany({ where: { user: temp } });
+      await tx.recommendationScore.deleteMany({ where: { user: temp } });
+      await tx.runCluster.deleteMany({
+        where: { summaryRunId: { in: runIds } },
+      });
+      await tx.recommendation.deleteMany({
+        where: { originRunId: { in: runIds } },
+      });
+      await tx.summaryRun.deleteMany({ where: { id: { in: runIds } } });
+      await tx.metricValue.deleteMany({ where: { user: temp } });
+      await tx.user.deleteMany({ where: temp });
     });
     return this.prisma.user.count();
   }
@@ -198,4 +268,75 @@ export async function ensureSelection(
       .expect(201);
   }
   return run.id;
+}
+
+/**
+ * Puts back what a suite's runs and selections changed: deletes every run created after `begin()`
+ * (with its selections, clusters and generated recommendations) and restores recommendation_scores,
+ * which the selection trigger bumps and nothing ever lowers.
+ */
+export class RunCleanup {
+  private lastRunId = 0n;
+  private scores: {
+    id: bigint;
+    score: string;
+    selectionCount: number;
+    lastSelectedAt: Date | null;
+    updatedAt: Date;
+  }[] = [];
+
+  constructor(private readonly prisma: PrismaService) {}
+
+  async begin(): Promise<void> {
+    const last = await this.prisma.summaryRun.aggregate({ _max: { id: true } });
+    this.lastRunId = last._max.id ?? 0n;
+    this.scores = (
+      await this.prisma.recommendationScore.findMany({
+        select: {
+          id: true,
+          score: true,
+          selectionCount: true,
+          lastSelectedAt: true,
+          updatedAt: true,
+        },
+      })
+    ).map((row) => ({ ...row, score: row.score.toString() }));
+  }
+
+  /** Returns the number of runs deleted. */
+  async cleanup(): Promise<number> {
+    const runs = await this.prisma.summaryRun.findMany({
+      where: { id: { gt: this.lastRunId } },
+      select: { id: true },
+    });
+    const runIds = runs.map((run) => run.id);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.recommendationSelection.deleteMany({
+        where: { summaryRunId: { in: runIds } },
+      });
+      await tx.recommendationScore.deleteMany({
+        where: { id: { notIn: this.scores.map((row) => row.id) } },
+      });
+      for (const { id, ...values } of this.scores) {
+        await tx.recommendationScore.updateMany({
+          where: {
+            id,
+            OR: [
+              { score: { not: values.score } },
+              { selectionCount: { not: values.selectionCount } },
+            ],
+          },
+          data: values,
+        });
+      }
+      await tx.runCluster.deleteMany({
+        where: { summaryRunId: { in: runIds } },
+      });
+      await tx.recommendation.deleteMany({
+        where: { originRunId: { in: runIds } },
+      });
+      await tx.summaryRun.deleteMany({ where: { id: { in: runIds } } });
+    });
+    return runIds.length;
+  }
 }

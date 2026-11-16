@@ -9,8 +9,11 @@ import {
   ensureSelection,
   MEDAN1_CODES,
   PALEMBANG1_CODES,
+  REGION1_CODES,
   REGION1_NAME,
+  REGION2_CODES,
   REGION2_NAME,
+  RunCleanup,
   seedUserIds,
   SeedUser,
   TempUserPool,
@@ -43,6 +46,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
     let app: INestApplication;
     let ids: Record<Actor, string>;
     let pool: TempUserPool;
+    let runs: RunCleanup;
     let mayaRunId: string;
     const http = () => request(app.getHttpServer());
     const as = (actor: Actor) => asUser(ids[actor]);
@@ -52,6 +56,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
       assertLocalDatabase();
       app = await createApp();
       const prisma = app.get(PrismaService);
+      runs = new RunCleanup(prisma);
+      await runs.begin();
       pool = new TempUserPool(prisma);
       const temp = await pool.create();
       ids = { ...(await seedUserIds(prisma)), ...temp };
@@ -61,6 +67,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
     });
 
     afterAll(async () => {
+      await runs.cleanup();
       const remaining = await pool.cleanup();
       await app.close();
       expect(remaining).toBe(pool.usersBefore);
@@ -87,6 +94,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
           expect(res.body).toHaveLength(UKOS_PER_REGION);
           expect(res.body.filter((u: Summary) => u.region !== region)).toEqual(
             [],
+          );
+          expect(codes(res.body)).toEqual(
+            region === REGION1_NAME ? REGION1_CODES : REGION2_CODES,
           );
         },
       );
@@ -116,12 +126,30 @@ describe.skipIf(!process.env.DATABASE_URL)(
       );
     });
 
+    it('S2 every Region 2 UKO opens for the Region 2 head and is 403 for the Region 1 head', async () => {
+      const wrong: string[] = [];
+      for (const code of REGION2_CODES) {
+        const own = await http().get(`/api/uko/${code}`).set(as('regional2'));
+        const foreign = await http()
+          .get(`/api/uko/${code}`)
+          .set(as('regional'));
+        if (own.status !== 200)
+          wrong.push(`regional2 ${code} -> ${own.status}`);
+        if (foreign.status !== 403)
+          wrong.push(`regional ${code} -> ${foreign.status}`);
+      }
+      expect(wrong).toEqual([]);
+    });
+
     describe('S2 selection history and stats stay inside the jurisdiction', () => {
+      // A Regional Head is checked against every UKO code of its region, not one area.
+      const inRegion = (codes: string[]) => (i: HistoryItem) =>
+        codes.includes(i.uko?.code ?? '');
       const scopes: [Actor, (item: HistoryItem) => boolean][] = [
         ['areaMedan1', (i) => i.area.code === 'MEDAN-1'],
         ['areaPalembang1', (i) => i.area.code === 'PALEMBANG-1'],
-        ['regional', (i) => !PALEMBANG1_CODES.includes(i.uko?.code ?? '')],
-        ['regional2', (i) => PALEMBANG1_CODES.includes(i.uko?.code ?? '')],
+        ['regional', inRegion(REGION1_CODES)],
+        ['regional2', inRegion(REGION2_CODES)],
       ];
 
       it.each(scopes)(
