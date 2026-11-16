@@ -87,6 +87,24 @@ def log_change(now: pd.Series, before: pd.Series) -> pd.Series:
     return result.where((before > 0) & now.notna())
 
 
+def balance_growth(mean_now: pd.Series, last: pd.Series, before: pd.Series) -> pd.Series:
+    """log_change of the mean balance, and -inf as soon as the balance on as_of is <= 0 from a positive
+    baseline, even if it only fell to 0 inside the window (its window mean is still positive)."""
+    result = log_change(mean_now, before)
+    result[(last <= 0) & (before > 0)] = -np.inf
+    return result
+
+
+def cost_change(now: pd.Series, before: pd.Series) -> pd.Series:
+    """log_change of a cost rate (CKPN). From a baseline <= 0 (no or reversed provisions) a positive rate now
+    is +inf (adverse, scored SCORE_CAP); a rate that stays <= 0 has not risen and is 0."""
+    result = log_change(now, before)
+    from_nothing = (before <= 0) & now.notna()
+    result[from_nothing & (now > 0)] = np.inf
+    result[from_nothing & (now <= 0)] = 0.0
+    return result
+
+
 def growth_windows(as_of: pd.Timestamp) -> tuple[pd.Timestamp, pd.Timestamp]:
     """End of the current growth window and of the baseline window centred on the same days a year earlier."""
     baseline_end = as_of - YEAR_LAG * DAY + ((BASELINE_DAYS - GROWTH_DAYS) // 2) * DAY
@@ -124,9 +142,10 @@ def build_features(
     """One row per UKO, one column per metric code (see the module docstring for the value encoding).
 
     Ratios (CIR, CoC, CoF, BOPO): computed once from components summed over the last RECENT_DAYS.
-    CKPN: log change of the daily provision rate of the last RECENT_DAYS against the CKPN_BASELINE_DAYS before.
+    CKPN: log change of the daily provision rate of the last RECENT_DAYS against the CKPN_BASELINE_DAYS before
+    (+inf when it turns positive from a baseline <= 0).
     DPK and Kredit: log growth of the mean balance of the last GROWTH_DAYS against the mean of BASELINE_DAYS
-    centred on the same days YEAR_LAG earlier.
+    centred on the same days YEAR_LAG earlier (-inf when the balance on as_of is <= 0).
     """
     as_of = latest_date(series) if as_of is None else pd.Timestamp(as_of)
 
@@ -145,13 +164,17 @@ def build_features(
     features["bopo"] = ratio(total("operating_expense"), total("operating_income"))
 
     ckpn_baseline_end = as_of - RECENT_DAYS * DAY
-    features["ckpn"] = log_change(
+    features["ckpn"] = cost_change(
         total("provisions") / RECENT_DAYS,
         total("provisions", ckpn_baseline_end, CKPN_BASELINE_DAYS) / CKPN_BASELINE_DAYS,
     )
     now_end, before_end = growth_windows(as_of)
     for code in ("dpk", "kredit"):
-        features[code] = log_change(mean(code, now_end, GROWTH_DAYS), mean(code, before_end, BASELINE_DAYS))
+        features[code] = balance_growth(
+            mean(code, now_end, GROWTH_DAYS),
+            window(series, code, as_of, 1).iloc[-1],
+            mean(code, before_end, BASELINE_DAYS),
+        )
 
     opened = pd.to_datetime(profile["TANGGAL_BUKA"])
     for code, first in first_dates(as_of).items():

@@ -183,7 +183,9 @@ The approach is hybrid rules + K-Means:
 2. **Anomaly score (rules):** robust z against all UKO, `(value − median) / (MAD × 1.4826)`, adverse direction
    only, clipped to 0–6. ≥ 1 is an anomaly (warning), ≥ 2 critical, the same 1σ / 2σ levels as the EWS
    `history` rule. The worst cases score 6 directly: a denominator ≤ 0 (net interest income or operating income
-   ≤ 0 for CIR / BOPO, no loans left for CoC) and DPK / Kredit that fell to 0 from a positive baseline. Only
+   ≤ 0 for CIR / BOPO, no loans left for CoC), a DPK / Kredit balance that is 0 on the position date
+   from a positive baseline (even if its 30-day mean is not 0 yet), and CKPN provisions that turn positive
+   from a baseline ≤ 0. Only
    metrics that do not apply score 0: lending metrics (`lending_only`) at Kantor Kas or at offices without
    loans since the start of the baseline, and metrics whose window starts before the office opened.
 3. **Clustering:** K-Means on the score vectors. Without `--k`, k is the highest silhouette within 4–10 among

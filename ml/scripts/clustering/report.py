@@ -152,8 +152,9 @@ def write_report(path: Path, model: ClusterModel, rows: pd.DataFrame, scenario: 
         f"buruk, dipotong ke 0–{number(SCORE_CAP, 0)}. Skor ≥ {number(ANOMALY_WARNING, 0)} = anomali (warning), "
         f"≥ {number(ANOMALY_CRITICAL, 0)} = critical, sama dengan level 1σ / 2σ rule `history` di EWS. Kasus "
         f"terburuk langsung mendapat skor {number(SCORE_CAP, 0)}: penyebut ≤ 0 (pendapatan bunga bersih atau "
-        "pendapatan operasional ≤ 0 untuk CIR / BOPO, kredit habis untuk CoC) dan saldo DPK / Kredit yang turun "
-        "ke 0 dari baseline positif. Skor 0 hanya untuk metrik yang memang tidak berlaku: metrik kredit di "
+        "pendapatan operasional ≤ 0 untuk CIR / BOPO, kredit habis untuk CoC), saldo DPK / Kredit per tanggal "
+        "posisi yang sudah 0 dari baseline positif (walaupun rata-rata 30 harinya belum 0), dan beban CKPN yang "
+        "menjadi positif dari baseline ≤ 0. Skor 0 hanya untuk metrik yang memang tidak berlaku: metrik kredit di "
         f"{', '.join(t.title() for t in NON_LENDING_TYPES)} atau UKO tanpa kredit sejak awal baseline, dan "
         "UKO yang dibuka setelah awal window metrik itu.",
         "3. **Clustering.** K-Means pada vektor skor; "

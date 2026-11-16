@@ -20,8 +20,10 @@ except ImportError:
 
 from clustering.config import LENDING_CODES, METRIC_CODES, NORMAL_LABEL, SCORE_CAP, urgency  # noqa: E402
 from clustering.features import (  # noqa: E402
+    balance_growth,
     build_features,
     check_daily,
+    cost_change,
     first_dates,
     latest_date,
     load_series,
@@ -58,6 +60,17 @@ class ValueTest(unittest.TestCase):
         self.assertEqual(result[0], 0.0)
         self.assertEqual(result[1], -np.inf)
         self.assertTrue(np.isnan(result[2]))  # no positive baseline: nothing to compare with
+
+
+    def test_provisions_turning_positive_from_a_non_positive_baseline_are_infinitely_bad(self):
+        result = cost_change(pd.Series([5.0, 5.0, -1.0, 4.0]), pd.Series([0.0, -2.0, 0.0, 2.0]))
+        self.assertEqual(result.tolist()[:3], [np.inf, np.inf, 0.0])
+        self.assertAlmostEqual(result[3], np.log(2.0))
+
+    def test_balance_at_zero_on_the_position_date_is_minus_infinity(self):
+        result = balance_growth(pd.Series([60.0, 60.0]), pd.Series([0.0, 50.0]), pd.Series([100.0, 100.0]))
+        self.assertEqual(result[0], -np.inf)
+        self.assertAlmostEqual(result[1], np.log(0.6))
 
 
 class ScoringTest(unittest.TestCase):
@@ -173,6 +186,22 @@ class DatasetTest(unittest.TestCase):
         features = build_features(self.profile, series, self.as_of)
         self.assertEqual(features.loc[office, "kredit"], -np.inf)
         self.assertEqual(self.model.scores(features).loc[office, "kredit"], SCORE_CAP)
+
+    def test_loans_falling_to_zero_inside_the_window_score_the_cap(self):
+        office = self.lending_office()
+        series = self.modified("kredit", office, self.as_of - pd.Timedelta(days=4), 0.0)
+        features = build_features(self.profile, series, self.as_of)
+        self.assertEqual(features.loc[office, "kredit"], -np.inf)
+        self.assertEqual(self.model.scores(features).loc[office, "kredit"], SCORE_CAP)
+
+    def test_provisions_after_a_zero_baseline_score_the_cap_on_ckpn(self):
+        office = self.lending_office()
+        recent_start = self.as_of - pd.Timedelta(days=89)
+        series = self.modified("provisions", office, self.series["provisions"].index[0], 0.0)
+        series["provisions"].loc[recent_start:, office] = self.series["provisions"].loc[recent_start:, office]
+        features = build_features(self.profile, series, self.as_of)
+        self.assertEqual(features.loc[office, "ckpn"], np.inf)
+        self.assertEqual(self.model.scores(features).loc[office, "ckpn"], SCORE_CAP)
 
     def test_negative_operating_income_scores_the_cap_on_bopo(self):
         office = self.lending_office()
