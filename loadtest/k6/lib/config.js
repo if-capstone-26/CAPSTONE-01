@@ -22,7 +22,7 @@ function ids(name, fallback) {
 
 /** Seeded user ids per role (prisma/seed.ts order on a fresh database). */
 export const USERS = {
-  uko: ids('UKO_IDS', '4,5,6,7'),
+  uko: ids('UKO_IDS', '4,5,6,7,8'),
   area: ids('AREA_IDS', '2,3'),
   regional: ids('REGIONAL_IDS', '1'),
 };
@@ -37,18 +37,28 @@ export const MIX_NAME = __ENV.MIX || 'realistic';
 if (!MIXES[MIX_NAME]) throw new Error(`Unknown MIX "${MIX_NAME}"; use ${Object.keys(MIXES).join(' or ')}`);
 
 /**
- * Splits `total` VUs across the roles of a mix by largest remainder, with at least 1 VU per role.
- * Example: 12 VUs realistic -> uko 7, area 4, regional 1.
+ * Splits `total` VUs across the roles of a mix by largest remainder; the parts always add up to
+ * `total`. With at least one VU per role available, every role gets one, taken from the largest
+ * part. Below that, the VUs go to the largest shares and the other roles get 0.
+ * Examples (realistic): 12 -> uko 7, area 4, regional 1; 3 -> 1/1/1; 2 -> 1/1/0; 1 -> 1/0/0.
  */
 export function splitVus(total, mix = MIXES[MIX_NAME]) {
   const roles = Object.keys(mix);
   const exact = roles.map((role) => total * mix[role]);
-  const counts = exact.map((value) => Math.max(1, Math.floor(value)));
+  const counts = exact.map((value) => Math.floor(value));
   let left = total - counts.reduce((a, b) => a + b, 0);
   const order = roles
     .map((role, i) => ({ i, rest: exact[i] - Math.floor(exact[i]) }))
-    .sort((a, b) => b.rest - a.rest || a.i - b.i);
+    .sort((a, b) => b.rest - a.rest || mix[roles[b.i]] - mix[roles[a.i]] || a.i - b.i);
   for (let k = 0; left > 0; k = (k + 1) % order.length, left -= 1) counts[order[k].i] += 1;
+  if (total >= roles.length) {
+    for (let i = 0; i < counts.length; i += 1) {
+      if (counts[i] > 0) continue;
+      const largest = counts.indexOf(Math.max(...counts));
+      counts[largest] -= 1;
+      counts[i] = 1;
+    }
+  }
   return Object.fromEntries(roles.map((role, i) => [role, counts[i]]));
 }
 

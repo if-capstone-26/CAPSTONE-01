@@ -32,6 +32,8 @@ export function rampingOptions(steps, ramp, hold) {
     health: { executor: 'constant-vus', vus: 1, duration: totalDuration(steps.length, ramp, hold), exec: 'health' },
   };
   for (const role of Object.keys(EXEC)) {
+    // A role with 0 VUs at every step (only possible below 3 VUs) gets no scenario.
+    if (steps.every((total) => splitVus(total)[role] === 0)) continue;
     scenarios[role] = {
       executor: 'ramping-vus',
       startVUs: 0,
@@ -47,6 +49,7 @@ export function constantOptions(total, duration) {
   const split = splitVus(total);
   const scenarios = { health: { executor: 'constant-vus', vus: 1, duration, exec: 'health' } };
   for (const role of Object.keys(EXEC)) {
+    if (split[role] === 0) continue; // constant-vus needs at least 1 VU
     scenarios[role] = { executor: 'constant-vus', vus: split[role], duration, exec: EXEC[role] };
   }
   return options(scenarios);

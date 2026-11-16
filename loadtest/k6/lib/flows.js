@@ -38,6 +38,24 @@ function ok(res, label) {
   return res;
 }
 
+/**
+ * Parses the JSON body of a 2xx response. A failed or unparsable response fails a check and
+ * returns null instead of throwing, so the iteration ends cleanly and the error is counted.
+ */
+function json(res, label) {
+  if (!check(res, { [`${label} is 2xx`]: (r) => r.status >= 200 && r.status < 300 })) {
+    return null;
+  }
+  let body = null;
+  try {
+    body = res.json();
+  } catch (_) {
+    body = null;
+  }
+  check(body, { [`${label} has a JSON body`]: (b) => b !== null && typeof b === 'object' });
+  return body;
+}
+
 /** Drill-down: the three period details of one UKO, sent in parallel like the frontend. */
 function drillDown(code, userId) {
   const responses = http.batch(
@@ -54,10 +72,12 @@ function drillDown(code, userId) {
 /** Area Head: me -> area aggregate (grid) -> drill-down into one unit -> selections -> stats. */
 export function areaFlow() {
   const user = pick(USERS.area);
-  const me = ok(get('/api/me', user, 'GET /api/me'), 'me').json();
+  const me = json(get('/api/me', user, 'GET /api/me'), 'me');
   thinkTime();
-  const dashboard = ok(get(`/api/areas/${me.area.code}`, user, 'GET /api/areas/:code'), 'area dashboard').json();
+  if (!me || !me.area) return;
+  const dashboard = json(get(`/api/areas/${me.area.code}`, user, 'GET /api/areas/:code'), 'area dashboard');
   thinkTime();
+  if (!dashboard || !Array.isArray(dashboard.units) || !dashboard.units.length) return;
   drillDown(dashboard.units[(__VU + __ITER) % dashboard.units.length].code, user);
   thinkTime();
   ok(get('/api/selections', user, 'GET /api/selections'), 'selections');
@@ -69,8 +89,9 @@ export function areaFlow() {
 /** UKO Head: me -> own UKO detail (three periods) -> recommendations/current. */
 export function ukoFlow() {
   const user = pick(USERS.uko);
-  const me = ok(get('/api/me', user, 'GET /api/me'), 'me').json();
+  const me = json(get('/api/me', user, 'GET /api/me'), 'me');
   thinkTime();
+  if (!me || !me.uko) return;
   drillDown(me.uko.code, user);
   thinkTime();
   ok(get('/api/recommendations/current', user, 'GET /api/recommendations/current'), 'current run');
@@ -84,8 +105,9 @@ export function regionalFlow() {
   thinkTime();
   ok(get('/api/uko', user, 'GET /api/uko'), 'uko list');
   thinkTime();
-  const areas = ok(get('/api/areas', user, 'GET /api/areas'), 'areas').json();
+  const areas = json(get('/api/areas', user, 'GET /api/areas'), 'areas');
   thinkTime();
+  if (!Array.isArray(areas) || !areas.length) return;
   ok(get(`/api/areas/${pick(areas).code}`, user, 'GET /api/areas/:code'), 'area dashboard');
   thinkTime();
 }

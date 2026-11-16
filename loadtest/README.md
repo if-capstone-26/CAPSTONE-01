@@ -8,6 +8,9 @@ Aturan:
   (jaringan Compose), atau `host.docker.internal`. Host lain langsung ditolak oleh `k6/lib/config.js`.
 - Memakai **project Compose terpisah** `capstone-loadtest`, dengan volume DB sendiri dan port
   `127.0.0.1:3300` (backend) serta `127.0.0.1:55432` (DB). DB development tidak tersentuh.
+- `compose.loadtest.yml` memakai tag `!override` untuk mengganti port, dan tag ini butuh
+  **Docker Compose 2.24 ke atas** (cek dengan `docker compose version`). Versi lama menggabungkan
+  daftar port, sehingga port development ikut terbuka atau bentrok.
 - Tidak ada `POST /api/recommendations/runs`, `POST .../selections`, maupun `/api/ingest/*` di skenario
   beban. Pengecualiannya `setup()`, yang membuat satu run per user UKO **sekali saja** dan hanya kalau
   `GET /current` menjawab 404. POST runs memakai rule engine backend (tanpa ML atau LLM). Waktu
@@ -67,9 +70,11 @@ Tahapan bisa diatur lewat `-K6Env`, misalnya
 | `stress.js` | `STEPS=50,100,150,200,300`, `RAMP=30s`, `HOLD=1m` |
 | `soak.js` | `VUS=25`, `DURATION=15m` |
 
-Setiap peran berjalan sebagai **scenario k6 sendiri**, dengan jumlah VU sebanding dengan campuran
-(dibagi dengan metode sisa terbesar, minimal 1 VU per peran), ditambah 1 VU `/api/health` sebagai
-pembanding.
+Setiap peran berjalan sebagai **scenario k6 sendiri**, dengan jumlah VU sebanding dengan campuran,
+ditambah 1 VU `/api/health` sebagai pembanding. VU dibagi dengan metode sisa terbesar, dan jumlah
+per peran selalu sama dengan total. Selama total minimal 3, setiap peran mendapat minimal 1 VU.
+Di bawah 3, VU diberikan ke porsi terbesar dan peran lain tidak dijalankan (contoh `realistic`:
+2 VU menjadi 1/1/0, 1 VU menjadi 1/0/0).
 
 | `MIX` | UKO | Area | Regional | Contoh 12 VU |
 |---|---|---|---|---|
@@ -87,8 +92,11 @@ Drill-down mengirim 3 request `GET /api/uko/:code?period=7d|mtd|ytd` sekaligus, 
 Kedua campuran memakai alur yang sama. `aggregation` hanya memperbesar porsi Area dan Regional,
 jadi endpoint agregasi `GET /api/areas/:code` lebih sering dipanggil.
 
-ID user seed per peran bisa diganti lewat `-K6Env 'UKO_IDS=4,5,6,7','AREA_IDS=2,3','REGIONAL_IDS=1'`.
-Nilai default-nya mengikuti urutan seed pada DB yang baru.
+ID user seed per peran bisa diganti lewat `-K6Env 'UKO_IDS=4,5,6,7,8','AREA_IDS=2,3','REGIONAL_IDS=1'`.
+Nilai default-nya mengikuti urutan seed pada DB yang baru (user 8 adalah Andi, UKO 1001).
+
+Kalau sebuah response gagal atau body-nya bukan JSON, check `... is 2xx` atau `... has a JSON body`
+gagal dan iterasi itu berhenti tanpa melempar exception, jadi error tetap terhitung di ringkasan.
 
 ## Hasil
 
