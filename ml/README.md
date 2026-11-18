@@ -271,6 +271,12 @@ healthy office to a matching cluster, quality gates against the scenarios (`MIN_
 `MIN_DETECTION_*`, a margin below the report) and the CLI end to end. A deliberate drop in quality means
 lowering a gate in the same change, with the reason.
 
+Office counts, `--k` bounds and `--as-of` dates are read from the data, so the suite also runs on another
+dataset. The quality gates are baselines for the synthetic `ml/data` only (`BASELINE_DATASET`: position date and
+number of UKO); on any other dataset they skip and ask for new baselines. Without a `SKENARIO` column in
+`meta/uko_profile.csv` the scenario checks skip too, and so do the report and CLI tests, because
+`run_clustering.py` and `write_report` currently need that column to write the evaluation report.
+
 Each simulation stage has its own random stream (`datagen.RNG_STREAMS`), so changing one stage does not alter
 the random numbers of the others. Reuse the generator via `datagen.simulate()` / `generate_all()` /
 `write_datasets()` / `read_datasets()`.

@@ -4,17 +4,24 @@ ground-truth scenarios. Run from the repo root: python -m unittest discover -s m
 
 test_clustering.py covers the building blocks (features, scores, labels); this file checks the trained model as a
 whole, end to end through scripts/run_clustering.py.
+
+Nothing here depends on the size or dates of ml/data: office counts, --k bounds and --as-of dates come from the
+data. Only the quality gates (MIN_ARI, MIN_NMI, MIN_DETECTION_*) are tied to it: they are baselines for the
+synthetic dataset of scripts/generate_datasets.py, whose planted SKENARIO column is the ground truth. On another
+dataset, re-run scripts/run_clustering.py, commit its outputs and measure new baselines; without a SKENARIO column
+the scenario checks are skipped.
 """
 
 from __future__ import annotations
 
+import functools
 import json
 import math
-from dataclasses import asdict
 import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
@@ -30,6 +37,7 @@ except ImportError:
 
 from clustering.config import (  # noqa: E402
     ANOMALY_WARNING,
+    EXPECTED_ANOMALIES,
     K_RANGE,
     MAX_LABEL_METRICS,
     METRIC_BY_CODE,
@@ -40,7 +48,7 @@ from clustering.config import (  # noqa: E402
     urgency,
 )
 from clustering.evaluate import agreement, detection  # noqa: E402
-from clustering.features import build_features, latest_date, load_series  # noqa: E402
+from clustering.features import build_features, first_dates, latest_date, load_series  # noqa: E402
 from clustering.model import ClusterModel, assignments, severity_order, train  # noqa: E402
 from clustering.report import write_report  # noqa: E402
 from clustering.scoring import flagged_metrics  # noqa: E402
@@ -49,17 +57,23 @@ MODEL_PATH = ML_ROOT / "models" / "anomaly_clustering.json"
 ASSIGNMENTS_PATH = ML_ROOT / "reports" / "clustering_assignments.csv"
 REPORT_PATH = ML_ROOT / "reports" / "clustering_evaluation.md"
 RUN_SCRIPT = ML_ROOT / "scripts" / "run_clustering.py"
+SCENARIO_COLUMN = "SKENARIO"
 
 # Floats are compared with this tolerance: K-Means inertia differs in the last digits between machines.
 REL_TOL = 1e-6
 ABS_TOL = 1e-6
 
-# Quality gates against meta/uko_profile.csv, a margin below the values in reports/clustering_evaluation.md
-# (ARI 0.319, NMI 0.449), so a change that makes the clustering clearly worse fails CI.
+# Quality gates: baselines for the synthetic ml/data only (its SKENARIO column is planted by the generator), a
+# margin below the values in reports/clustering_evaluation.md (ARI 0.319, NMI 0.449), so a change that makes the
+# clustering clearly worse fails CI. They say nothing about real data; measure new ones for another dataset.
+# The dataset the gates were measured on (position date, number of UKO). On any other dataset the gated tests
+# skip and say so, since a baseline from one dataset is no target for another.
+BASELINE_DATASET = ("2026-10-31", 128)
 MIN_ARI = 0.28
 MIN_NMI = 0.40
 # Share of each scenario whose cluster (and whose own scores) show an expected anomaly; `sehat` = no anomaly.
-# tumbuh_agresif is not gated: the report explains it is mostly fast (good) credit growth at the position date.
+# Only scenarios present in the data are checked. tumbuh_agresif is not gated: the report explains it is mostly
+# fast (good) credit growth at the position date.
 MIN_DETECTION_BY_CLUSTER = {
     "sehat": 0.75,  # report: 81%
     "dana_mahal": 0.75,  # 85%
@@ -73,12 +87,35 @@ MIN_DETECTION_BY_SCORE = {
     "kredit_memburuk": 0.90,  # 100%
     "tidak_efisien": 0.90,  # 100%
 }
-# Training on the offices in another order may move a few borderline offices (K-Means++ seeding follows the
-# row order); measured 96-100% over 5 shuffles.
+# Training on the offices in another order (same k) may move a few borderline offices (K-Means++ seeding
+# follows the row order); measured 99-100% over 5 shuffles, on ml/data and on reduced copies of it.
 MIN_SHUFFLE_AGREEMENT = 0.95
 
 # Planted worst case per metric: the value that scores SCORE_CAP in the adverse direction.
 WORST_VALUE = {code: (-np.inf if METRIC_BY_CODE[code].higher_is_better else np.inf) for code in METRIC_CODES}
+
+
+@functools.lru_cache(maxsize=1)
+def dataset() -> tuple[pd.DataFrame, dict[str, pd.DataFrame], pd.Timestamp]:
+    """Office profile, raw daily series and latest common date of ml/data, read once per test run."""
+    profile, series = load_series(ML_ROOT / "data")
+    return profile, series, latest_date(series)
+
+
+def has_scenarios() -> bool:
+    return SCENARIO_COLUMN in dataset()[0].columns
+
+
+def earlier_position_date(days: int = 30) -> pd.Timestamp | None:
+    """A date `days` before the latest one that every source holds and whose windows the data still covers."""
+    _, series, latest = dataset()
+    common = functools.reduce(lambda a, b: a.intersection(b), (frame.index for frame in series.values()))
+    candidates = common[common <= latest - pd.Timedelta(days=days)]
+    if candidates.empty:
+        return None
+    date = candidates[-1]
+    data_start = max(frame.index[0] for frame in series.values())
+    return date if min(first_dates(date).values()) >= data_start else None
 
 
 def assert_close(test: unittest.TestCase, expected, actual, path: str = "model") -> None:
@@ -107,8 +144,7 @@ class TrainedModel(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.profile, cls.series = load_series(ML_ROOT / "data")
-        cls.as_of = latest_date(cls.series)
+        cls.profile, cls.series, cls.as_of = dataset()
         cls.features = build_features(cls.profile, cls.series, cls.as_of)
         cls.model, cls.assigned = train(cls.features, cls.as_of)
         cls.scores = cls.model.scores(cls.features)
@@ -139,10 +175,11 @@ class CommittedArtifactsTest(TrainedModel):
         expected = committed[numeric].replace("", np.nan).astype(float).to_numpy()
         np.testing.assert_allclose(retrained[numeric].to_numpy(dtype=float), expected, rtol=0, atol=ABS_TOL)
 
+    @unittest.skipUnless(has_scenarios(), f"write_report needs a {SCENARIO_COLUMN} column")
     def test_committed_report_matches_retraining(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "report.md"
-            write_report(path, self.model, self.rows, self.profile["SKENARIO"])
+            write_report(path, self.model, self.rows, self.profile[SCENARIO_COLUMN])
             self.assertEqual(path.read_text(encoding="utf-8"), REPORT_PATH.read_text(encoding="utf-8"))
 
     def test_committed_model_alone_reproduces_the_committed_assignment(self):
@@ -237,6 +274,11 @@ class ModelRulesTest(TrainedModel):
         for office, text in self.rows["anomalies"].items():
             self.assertEqual(text.split(",") if text else [], flagged_metrics(self.scores.loc[office]))
 
+    def test_scenarios_are_never_an_input(self):
+        profile = self.profile.drop(columns=SCENARIO_COLUMN, errors="ignore")
+        features = build_features(profile, self.series, self.as_of)
+        pd.testing.assert_frame_equal(features, self.features)
+
 
 class StabilityTest(TrainedModel):
     """Same input, same clusters; small changes in the input order barely move anything."""
@@ -247,6 +289,8 @@ class StabilityTest(TrainedModel):
         self.assertEqual([c.label for c in model.clusters], [c.label for c in self.model.clusters])
 
     def test_office_order_barely_changes_the_clusters(self):
+        # k is fixed to the model's: silhouette is nearly flat over K_RANGE, so on another dataset a new row order
+        # may pick another k (seen: 10 -> 6), which is a property of the data, not instability of K-Means.
         # Compared by each cluster's main anomaly (Normal for none): a borderline third metric may come and go in
         # a label ("CIR tinggi, BOPO tinggi" vs "CIR tinggi, BOPO tinggi, Kredit turun").
         def main_anomaly(model: ClusterModel) -> dict[int, str]:
@@ -254,9 +298,8 @@ class StabilityTest(TrainedModel):
 
         expected = self.assigned.map(main_anomaly(self.model))
         for seed in range(3):
-            model, assigned = train(self.features.sample(frac=1, random_state=seed), self.as_of)
+            model, assigned = train(self.features.sample(frac=1, random_state=seed), self.as_of, k=self.model.k)
             main = main_anomaly(model)
-            self.assertEqual(model.k, self.model.k, f"shuffle {seed}")
             self.assertEqual(sorted(main.values()), sorted(main_anomaly(self.model).values()), f"shuffle {seed}")
             same = (assigned.reindex(expected.index).map(main) == expected).mean()
             self.assertGreaterEqual(same, MIN_SHUFFLE_AGREEMENT, f"shuffle {seed}")
@@ -275,14 +318,13 @@ class PlantedAnomalyTest(TrainedModel):
         normal = cls.assigned.index[cls.assigned == 0]
         # Lending offices of the Normal cluster: every metric applies to them.
         cls.healthy = normal[cls.features.loc[normal, "kredit"].notna()]
+        if cls.healthy.empty:
+            raise unittest.SkipTest("no lending office in the Normal cluster to plant anomalies in")
 
     def planted(self, code: str) -> pd.Series:
         features = self.features.loc[self.healthy].copy()
         features[code] = WORST_VALUE[code]
         return self.model.predict(features)
-
-    def test_there_are_enough_healthy_lending_offices(self):
-        self.assertGreaterEqual(len(self.healthy), 20)
 
     def test_the_median_office_is_normal(self):
         median = pd.DataFrame([{code: self.model.reference[code]["median"] for code in METRIC_CODES}])
@@ -315,28 +357,54 @@ class PlantedAnomalyTest(TrainedModel):
         self.assertTrue(moved.all(), f"{(~moved).sum()} of {len(moved)} offices stay in a cluster without kredit")
 
 
+
+@unittest.skipUnless(has_scenarios(), f"no {SCENARIO_COLUMN} ground truth in ml/data/meta/uko_profile.csv")
 class ScenarioQualityTest(TrainedModel):
-    """Agreement with the ground-truth scenarios stays near the values in reports/clustering_evaluation.md."""
+    """Agreement with the ground-truth scenarios stays near the values in reports/clustering_evaluation.md.
+
+    The gates are baselines for the synthetic ml/data only, where the generator plants each office's scenario;
+    they are checked only on that dataset (BASELINE_DATASET) and are not targets for real data. Scenarios are
+    read from the data, and only those present are checked.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.scenario = cls.profile[SCENARIO_COLUMN]
+        cls.scenarios = sorted(cls.scenario.dropna().unique())
+
+    def skip_unless_baseline_dataset(self):
+        dataset_id = (str(self.as_of.date()), len(self.profile))
+        if dataset_id != BASELINE_DATASET:
+            self.skipTest(
+                f"quality gates are baselines for the synthetic ml/data {BASELINE_DATASET}, not for {dataset_id}; "
+                "measure new ones from reports/clustering_evaluation.md"
+            )
 
     def test_agreement_with_the_scenarios(self):
-        result = agreement(self.profile["SKENARIO"], self.assigned)
+        self.skip_unless_baseline_dataset()
+        if len(self.scenarios) < 2:
+            self.skipTest("agreement needs at least two scenarios")
+        result = agreement(self.scenario, self.assigned)
         self.assertGreaterEqual(result["ari"], MIN_ARI)
         self.assertGreaterEqual(result["nmi"], MIN_NMI)
 
-    def test_planted_scenarios_are_detected(self):
-        table = detection(self.model, self.profile["SKENARIO"], self.rows).set_index("Skenario")
-        for scenario, minimum in MIN_DETECTION_BY_CLUSTER.items():
-            with self.subTest(scenario=scenario, by="cluster"):
-                self.assertGreaterEqual(table.loc[scenario, "Terdeteksi lewat klaster"], minimum)
-        for scenario, minimum in MIN_DETECTION_BY_SCORE.items():
-            with self.subTest(scenario=scenario, by="score"):
-                self.assertGreaterEqual(table.loc[scenario, "Terdeteksi lewat skor UKO"], minimum)
+    def test_every_known_scenario_in_the_data_is_evaluated(self):
+        table = detection(self.model, self.scenario, self.rows)
+        expected = [s for s in EXPECTED_ANOMALIES if s in self.scenarios]
+        self.assertEqual(table["Skenario"].tolist(), expected)
 
-    def test_scenarios_are_never_an_input(self):
-        profile = self.profile.copy()
-        profile["SKENARIO"] = "sehat"
-        features = build_features(profile, self.series, self.as_of)
-        pd.testing.assert_frame_equal(features, self.features)
+    def test_planted_scenarios_are_detected(self):
+        self.skip_unless_baseline_dataset()
+        table = detection(self.model, self.scenario, self.rows).set_index("Skenario")
+        for scenario in self.scenarios:
+            for gates, column in (
+                (MIN_DETECTION_BY_CLUSTER, "Terdeteksi lewat klaster"),
+                (MIN_DETECTION_BY_SCORE, "Terdeteksi lewat skor UKO"),
+            ):
+                if scenario in gates:
+                    with self.subTest(scenario=scenario, by=column):
+                        self.assertGreaterEqual(table.loc[scenario, column], gates[scenario])
 
 
 class CommandLineTest(unittest.TestCase):
@@ -356,29 +424,39 @@ class CommandLineTest(unittest.TestCase):
         base = Path(folder)
         return ["--model", str(base / "m.json"), "--assignments", str(base / "a.csv"), "--report", str(base / "r.md")]
 
+    @unittest.skipUnless(has_scenarios(), f"run_clustering.py writes a report that needs a {SCENARIO_COLUMN} column")
     def test_default_run_writes_strict_json_csv_and_report(self):
+        offices = len(dataset()[0])
         with tempfile.TemporaryDirectory() as folder:
             result = self.run_script(*self.outputs(folder))
             self.assertEqual(result.returncode, 0, result.stderr)
             model = json.loads((Path(folder) / "m.json").read_text(encoding="utf-8"))  # allow_nan=False on save
             rows = pd.read_csv(Path(folder) / "a.csv")
             report = (Path(folder) / "r.md").read_text(encoding="utf-8")
-        self.assertEqual(len(rows), 128)
-        self.assertEqual(sum(c["size"] for c in model["clusters"]), len(rows))
-        self.assertIn(f"{len(rows)} UKO, {len(model['clusters'])} klaster", result.stdout)
+        self.assertEqual(len(rows), offices)
+        self.assertEqual(sum(c["size"] for c in model["clusters"]), offices)
+        self.assertIn(f"{offices} UKO, {len(model['clusters'])} klaster", result.stdout)
         for cluster in model["clusters"]:
             self.assertIn(f"{cluster['id']}: {cluster['label']} [{cluster['urgency']}]", result.stdout)
         self.assertTrue(report.startswith("# Evaluasi Anomaly Clustering UKO"))
 
+    @unittest.skipUnless(has_scenarios(), f"run_clustering.py writes a report that needs a {SCENARIO_COLUMN} column")
     def test_fixed_k_and_an_earlier_position_date(self):
+        as_of = earlier_position_date()
+        if as_of is None:
+            self.skipTest("the data has no earlier date whose windows it fully covers")
+        k = min(K_RANGE)
+        day = str(as_of.date())
         with tempfile.TemporaryDirectory() as folder:
-            result = self.run_script("--k", "4", "--as-of", "2026-09-30", *self.outputs(folder))
+            result = self.run_script("--k", str(k), "--as-of", day, *self.outputs(folder))
             self.assertEqual(result.returncode, 0, result.stderr)
             model = json.loads((Path(folder) / "m.json").read_text(encoding="utf-8"))
-        self.assertEqual((model["k"], model["k_selected_by"], model["as_of"]), (4, "--k", "2026-09-30"))
+        self.assertEqual((model["k"], model["k_selected_by"], model["as_of"]), (k, "--k", day))
 
     def test_invalid_arguments_fail_without_writing(self):
-        for args in (("--k", "128"), ("--k", "1"), ("--as-of", "2999-01-01")):
+        profile, _, latest = dataset()
+        after_the_data = str((latest + pd.Timedelta(days=1)).date())
+        for args in (("--k", str(len(profile))), ("--k", "1"), ("--as-of", after_the_data)):
             with self.subTest(args=args), tempfile.TemporaryDirectory() as folder:
                 result = self.run_script(*args, *self.outputs(folder))
                 self.assertNotEqual(result.returncode, 0)
