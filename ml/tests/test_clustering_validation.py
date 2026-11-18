@@ -1,0 +1,390 @@
+"""Validation suite for the anomaly clustering (#98): the model trained on ml/data must reproduce the committed
+artifacts, satisfy its own rules, stay stable, place planted anomalies correctly and keep its agreement with the
+ground-truth scenarios. Run from the repo root: python -m unittest discover -s ml/tests
+
+test_clustering.py covers the building blocks (features, scores, labels); this file checks the trained model as a
+whole, end to end through scripts/run_clustering.py.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from dataclasses import asdict
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+ML_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ML_ROOT / "scripts"))
+
+try:
+    import sklearn  # noqa: F401
+except ImportError:
+    raise unittest.SkipTest("Clustering tests need ml/requirements-clustering.txt")
+
+from clustering.config import (  # noqa: E402
+    ANOMALY_WARNING,
+    K_RANGE,
+    MAX_LABEL_METRICS,
+    METRIC_BY_CODE,
+    METRIC_CODES,
+    MODEL_VERSION,
+    NORMAL_LABEL,
+    SCORE_CAP,
+    urgency,
+)
+from clustering.evaluate import agreement, detection  # noqa: E402
+from clustering.features import build_features, latest_date, load_series  # noqa: E402
+from clustering.model import ClusterModel, assignments, severity_order, train  # noqa: E402
+from clustering.report import write_report  # noqa: E402
+from clustering.scoring import flagged_metrics  # noqa: E402
+
+MODEL_PATH = ML_ROOT / "models" / "anomaly_clustering.json"
+ASSIGNMENTS_PATH = ML_ROOT / "reports" / "clustering_assignments.csv"
+REPORT_PATH = ML_ROOT / "reports" / "clustering_evaluation.md"
+RUN_SCRIPT = ML_ROOT / "scripts" / "run_clustering.py"
+
+# Floats are compared with this tolerance: K-Means inertia differs in the last digits between machines.
+REL_TOL = 1e-6
+ABS_TOL = 1e-6
+
+# Quality gates against meta/uko_profile.csv, a margin below the values in reports/clustering_evaluation.md
+# (ARI 0.319, NMI 0.449), so a change that makes the clustering clearly worse fails CI.
+MIN_ARI = 0.28
+MIN_NMI = 0.40
+# Share of each scenario whose cluster (and whose own scores) show an expected anomaly; `sehat` = no anomaly.
+# tumbuh_agresif is not gated: the report explains it is mostly fast (good) credit growth at the position date.
+MIN_DETECTION_BY_CLUSTER = {
+    "sehat": 0.75,  # report: 81%
+    "dana_mahal": 0.75,  # 85%
+    "dpk_menurun": 0.50,  # 58%
+    "kredit_memburuk": 0.60,  # 70%
+    "tidak_efisien": 0.90,  # 100%
+}
+MIN_DETECTION_BY_SCORE = {
+    "dana_mahal": 0.85,  # 92%
+    "dpk_menurun": 0.70,  # 79%
+    "kredit_memburuk": 0.90,  # 100%
+    "tidak_efisien": 0.90,  # 100%
+}
+# Training on the offices in another order may move a few borderline offices (K-Means++ seeding follows the
+# row order); measured 96-100% over 5 shuffles.
+MIN_SHUFFLE_AGREEMENT = 0.95
+
+# Planted worst case per metric: the value that scores SCORE_CAP in the adverse direction.
+WORST_VALUE = {code: (-np.inf if METRIC_BY_CODE[code].higher_is_better else np.inf) for code in METRIC_CODES}
+
+
+def assert_close(test: unittest.TestCase, expected, actual, path: str = "model") -> None:
+    """Deep comparison of JSON-like values: exact for text, ints and structure, within REL_TOL for floats."""
+    if isinstance(expected, dict):
+        test.assertIsInstance(actual, dict, path)
+        test.assertEqual(sorted(expected), sorted(actual), path)
+        for key in expected:
+            assert_close(test, expected[key], actual[key], f"{path}.{key}")
+    elif isinstance(expected, list):
+        test.assertIsInstance(actual, list, path)
+        test.assertEqual(len(expected), len(actual), path)
+        for i, (e, a) in enumerate(zip(expected, actual)):
+            assert_close(test, e, a, f"{path}[{i}]")
+    elif isinstance(expected, float) or isinstance(actual, float):
+        test.assertTrue(
+            math.isclose(expected, actual, rel_tol=REL_TOL, abs_tol=ABS_TOL),
+            f"{path}: committed {expected} != retrained {actual}",
+        )
+    else:
+        test.assertEqual(expected, actual, path)
+
+
+class TrainedModel(unittest.TestCase):
+    """Shares one training run on ml/data across the tests of a class."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.profile, cls.series = load_series(ML_ROOT / "data")
+        cls.as_of = latest_date(cls.series)
+        cls.features = build_features(cls.profile, cls.series, cls.as_of)
+        cls.model, cls.assigned = train(cls.features, cls.as_of)
+        cls.scores = cls.model.scores(cls.features)
+        cls.rows = assignments(cls.model, cls.features, cls.profile)
+        cls.by_id = {c.id: c for c in cls.model.clusters}
+
+
+class CommittedArtifactsTest(TrainedModel):
+    """The committed model, assignments and report are exactly what training on ml/data produces today.
+
+    Fails when the code or the data changed without re-running scripts/run_clustering.py.
+    """
+
+    def test_committed_model_json_matches_retraining(self):
+        committed = json.loads(MODEL_PATH.read_text(encoding="utf-8"))
+        retrained = json.loads(json.dumps(asdict(self.model), allow_nan=False))
+        assert_close(self, committed, retrained)
+
+    def test_committed_assignments_csv_matches_retraining(self):
+        committed = pd.read_csv(ASSIGNMENTS_PATH, index_col="kode_uker", keep_default_na=False)
+        retrained = self.rows
+        self.assertEqual(list(committed.columns), list(retrained.columns))
+        self.assertEqual(list(committed.index), list(retrained.index))
+        for column in ("nama", "tipe", "area", "cluster_label", "cluster_urgency", "urgency", "anomalies"):
+            self.assertEqual(committed[column].astype(str).tolist(), retrained[column].astype(str).tolist(), column)
+        self.assertEqual(committed["cluster_id"].tolist(), retrained["cluster_id"].tolist())
+        numeric = [c for c in committed.columns if c == "distance" or c.startswith(("value_", "score_"))]
+        expected = committed[numeric].replace("", np.nan).astype(float).to_numpy()
+        np.testing.assert_allclose(retrained[numeric].to_numpy(dtype=float), expected, rtol=0, atol=ABS_TOL)
+
+    def test_committed_report_matches_retraining(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "report.md"
+            write_report(path, self.model, self.rows, self.profile["SKENARIO"])
+            self.assertEqual(path.read_text(encoding="utf-8"), REPORT_PATH.read_text(encoding="utf-8"))
+
+    def test_committed_model_alone_reproduces_the_committed_assignment(self):
+        loaded = ClusterModel.load(MODEL_PATH)
+        committed = pd.read_csv(ASSIGNMENTS_PATH, index_col="kode_uker")
+        self.assertEqual(loaded.predict(self.features).tolist(), committed["cluster_id"].tolist())
+        sizes = committed["cluster_id"].value_counts()
+        expected = {c.id: int(sizes.get(c.id, 0)) for c in loaded.clusters}
+        self.assertEqual({c.id: c.size for c in loaded.clusters}, expected)
+
+
+class ModelRulesTest(TrainedModel):
+    """The trained model obeys the rules described in model.py and reports/clustering_evaluation.md."""
+
+    def test_metadata(self):
+        self.assertEqual(self.model.version, MODEL_VERSION)
+        self.assertEqual(self.model.as_of, str(self.as_of.date()))
+        self.assertEqual(self.model.metrics, list(METRIC_CODES))
+        self.assertEqual(self.model.k_selected_by, "silhouette")
+
+    def test_k_is_the_best_silhouette_among_the_k_that_name_every_required_metric(self):
+        table = self.model.k_selection
+        self.assertEqual([row["k"] for row in table], list(K_RANGE))
+        eligible = [row for row in table if not row["missing"]]
+        self.assertTrue(eligible, "no k names every required metric")
+        best = max(eligible, key=lambda row: row["silhouette"])
+        self.assertEqual(self.model.k, best["k"])
+        for row in table:
+            self.assertTrue(-1.0 <= row["silhouette"] <= 1.0)
+            self.assertGreater(row["inertia"], 0)
+        inertias = [row["inertia"] for row in table]
+        self.assertEqual(inertias, sorted(inertias, reverse=True), "inertia must fall as k grows")
+
+    def test_cluster_ids_are_contiguous_with_a_single_normal_cluster_first(self):
+        ids = [c.id for c in self.model.clusters]
+        self.assertEqual(ids, list(range(len(ids))))
+        labels = [c.label for c in self.model.clusters]
+        self.assertEqual(labels[0], NORMAL_LABEL)
+        self.assertEqual(labels.count(NORMAL_LABEL), 1)
+        self.assertEqual(len(set(labels)), len(labels), "labels must be unique")
+        centres = sum(len(c.centers) for c in self.model.clusters)
+        self.assertEqual(centres, self.model.k, "every K-Means centre belongs to exactly one cluster")
+
+    def test_every_office_is_in_exactly_one_non_empty_cluster(self):
+        self.assertEqual(len(self.assigned), len(self.profile))
+        self.assertFalse(self.assigned.isna().any())
+        self.assertEqual(sum(c.size for c in self.model.clusters), len(self.profile))
+        for cluster in self.model.clusters:
+            self.assertGreater(cluster.size, 0, cluster.label)
+
+    def test_normal_centres_have_no_anomaly(self):
+        normal = self.model.clusters[0]
+        self.assertEqual((normal.urgency, normal.anomalies), ("info", []))
+        for centre in normal.centers:
+            self.assertLess(max(centre.values()), ANOMALY_WARNING)
+
+    def test_anomaly_clusters_are_named_and_graded_by_their_centre(self):
+        for cluster in self.model.clusters[1:]:
+            self.assertEqual(len(cluster.centers), 1, cluster.label)
+            centre = pd.Series(cluster.centers[0])
+            flagged = flagged_metrics(centre)
+            self.assertTrue(flagged, f"{cluster.label}: an anomaly cluster needs a centre score >= {ANOMALY_WARNING}")
+            self.assertEqual(cluster.anomalies, flagged)
+            self.assertEqual(cluster.urgency, urgency(float(centre.max())))
+            phrases = ", ".join(METRIC_BY_CODE[c].anomaly_phrase for c in flagged[:MAX_LABEL_METRICS])
+            self.assertTrue(cluster.label.startswith(phrases), f"{cluster.label!r} vs {phrases!r}")
+
+    def test_anomaly_clusters_run_from_mildest_to_most_severe(self):
+        centres = np.array([[c.centers[0][m] for m in self.model.metrics] for c in self.model.clusters[1:]])
+        self.assertEqual(severity_order(centres).tolist(), list(range(len(centres))))
+
+    def test_scores_are_finite_and_inside_the_cap(self):
+        self.assertFalse(self.scores.isna().any().any())
+        self.assertTrue(((self.scores >= 0) & (self.scores <= SCORE_CAP)).all().all())
+        for code, reference in self.model.reference.items():
+            self.assertTrue(np.isfinite(reference["median"]), code)
+            self.assertGreater(reference["scale"], 0, code)
+
+    def test_each_office_sits_at_its_nearest_centre(self):
+        centres, ids = self.model.center_table()
+        distance = np.linalg.norm(self.scores.to_numpy()[:, None, :] - centres[None, :, :], axis=2)
+        np.testing.assert_allclose(self.rows["distance"].to_numpy(), distance.min(axis=1))
+        self.assertEqual(self.assigned.tolist(), ids[distance.argmin(axis=1)].tolist())
+
+    def test_cluster_centroid_is_the_mean_score_of_its_members(self):
+        for cluster in self.model.clusters:
+            members = self.scores[self.assigned == cluster.id]
+            assert_close(self, members.mean().to_dict(), cluster.centroid, f"centroid of {cluster.label}")
+
+    def test_offices_own_urgency_follows_their_highest_score(self):
+        self.assertEqual(self.rows["urgency"].tolist(), self.scores.max(axis=1).map(urgency).tolist())
+        for office, text in self.rows["anomalies"].items():
+            self.assertEqual(text.split(",") if text else [], flagged_metrics(self.scores.loc[office]))
+
+
+class StabilityTest(TrainedModel):
+    """Same input, same clusters; small changes in the input order barely move anything."""
+
+    def test_training_twice_gives_the_same_model(self):
+        model, assigned = train(self.features, self.as_of)
+        pd.testing.assert_series_equal(assigned, self.assigned)
+        self.assertEqual([c.label for c in model.clusters], [c.label for c in self.model.clusters])
+
+    def test_office_order_barely_changes_the_clusters(self):
+        # Compared by each cluster's main anomaly (Normal for none): a borderline third metric may come and go in
+        # a label ("CIR tinggi, BOPO tinggi" vs "CIR tinggi, BOPO tinggi, Kredit turun").
+        def main_anomaly(model: ClusterModel) -> dict[int, str]:
+            return {c.id: c.anomalies[0] if c.anomalies else NORMAL_LABEL for c in model.clusters}
+
+        expected = self.assigned.map(main_anomaly(self.model))
+        for seed in range(3):
+            model, assigned = train(self.features.sample(frac=1, random_state=seed), self.as_of)
+            main = main_anomaly(model)
+            self.assertEqual(model.k, self.model.k, f"shuffle {seed}")
+            self.assertEqual(sorted(main.values()), sorted(main_anomaly(self.model).values()), f"shuffle {seed}")
+            same = (assigned.reindex(expected.index).map(main) == expected).mean()
+            self.assertGreaterEqual(same, MIN_SHUFFLE_AGREEMENT, f"shuffle {seed}")
+
+    def test_predicting_a_subset_matches_predicting_everything(self):
+        subset = self.features.iloc[::7]
+        pd.testing.assert_series_equal(self.model.predict(subset), self.assigned.loc[subset.index])
+
+
+class PlantedAnomalyTest(TrainedModel):
+    """Planting one worst-case metric in healthy offices (no retraining) must move them to a matching cluster."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        normal = cls.assigned.index[cls.assigned == 0]
+        # Lending offices of the Normal cluster: every metric applies to them.
+        cls.healthy = normal[cls.features.loc[normal, "kredit"].notna()]
+
+    def planted(self, code: str) -> pd.Series:
+        features = self.features.loc[self.healthy].copy()
+        features[code] = WORST_VALUE[code]
+        return self.model.predict(features)
+
+    def test_there_are_enough_healthy_lending_offices(self):
+        self.assertGreaterEqual(len(self.healthy), 20)
+
+    def test_the_median_office_is_normal(self):
+        median = pd.DataFrame([{code: self.model.reference[code]["median"] for code in METRIC_CODES}])
+        self.assertEqual(self.model.predict(median).tolist(), [0])
+
+    def test_a_worst_case_metric_scores_the_cap_and_makes_the_office_critical(self):
+        for code in METRIC_CODES:
+            with self.subTest(metric=code):
+                features = self.features.loc[self.healthy].copy()
+                features[code] = WORST_VALUE[code]
+                scores = self.model.scores(features)
+                self.assertTrue((scores[code] == SCORE_CAP).all())
+                self.assertTrue((scores.max(axis=1).map(urgency) == "critical").all())
+
+    def test_a_worst_case_metric_moves_healthy_offices_to_a_cluster_naming_it(self):
+        # Kredit is left out: see the finding below.
+        for code in ("cir", "coc", "cof", "bopo", "ckpn", "dpk"):
+            with self.subTest(metric=code):
+                moved = self.planted(code).map(lambda i: code in self.by_id[i].anomalies)
+                self.assertTrue(moved.all(), f"{(~moved).sum()} of {len(moved)} offices stay elsewhere")
+
+    # SECURITY FINDING (model quality): no cluster names "Kredit turun" alone, so a healthy office whose loans
+    # fall to zero (Kredit score 6, urgency critical) stays in "Normal": 41 of 44 offices in ml/data.
+    # Its own `urgency` / `anomalies` columns do show it; the cluster label does not.
+    # Repro: set features["kredit"] = -inf for a Normal lending office and call model.predict.
+    # Remove expectedFailure once the clustering puts such an office in a cluster that names kredit.
+    @unittest.expectedFailure
+    def test_finding_loans_falling_to_zero_leave_the_normal_cluster(self):
+        moved = self.planted("kredit").map(lambda i: "kredit" in self.by_id[i].anomalies)
+        self.assertTrue(moved.all(), f"{(~moved).sum()} of {len(moved)} offices stay in a cluster without kredit")
+
+
+class ScenarioQualityTest(TrainedModel):
+    """Agreement with the ground-truth scenarios stays near the values in reports/clustering_evaluation.md."""
+
+    def test_agreement_with_the_scenarios(self):
+        result = agreement(self.profile["SKENARIO"], self.assigned)
+        self.assertGreaterEqual(result["ari"], MIN_ARI)
+        self.assertGreaterEqual(result["nmi"], MIN_NMI)
+
+    def test_planted_scenarios_are_detected(self):
+        table = detection(self.model, self.profile["SKENARIO"], self.rows).set_index("Skenario")
+        for scenario, minimum in MIN_DETECTION_BY_CLUSTER.items():
+            with self.subTest(scenario=scenario, by="cluster"):
+                self.assertGreaterEqual(table.loc[scenario, "Terdeteksi lewat klaster"], minimum)
+        for scenario, minimum in MIN_DETECTION_BY_SCORE.items():
+            with self.subTest(scenario=scenario, by="score"):
+                self.assertGreaterEqual(table.loc[scenario, "Terdeteksi lewat skor UKO"], minimum)
+
+    def test_scenarios_are_never_an_input(self):
+        profile = self.profile.copy()
+        profile["SKENARIO"] = "sehat"
+        features = build_features(profile, self.series, self.as_of)
+        pd.testing.assert_frame_equal(features, self.features)
+
+
+class CommandLineTest(unittest.TestCase):
+    """scripts/run_clustering.py end to end, writing into a temporary folder."""
+
+    def run_script(self, *args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [sys.executable, str(RUN_SCRIPT), *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            cwd=ML_ROOT,
+            timeout=600,
+        )
+
+    def outputs(self, folder: str) -> list[str]:
+        base = Path(folder)
+        return ["--model", str(base / "m.json"), "--assignments", str(base / "a.csv"), "--report", str(base / "r.md")]
+
+    def test_default_run_writes_strict_json_csv_and_report(self):
+        with tempfile.TemporaryDirectory() as folder:
+            result = self.run_script(*self.outputs(folder))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            model = json.loads((Path(folder) / "m.json").read_text(encoding="utf-8"))  # allow_nan=False on save
+            rows = pd.read_csv(Path(folder) / "a.csv")
+            report = (Path(folder) / "r.md").read_text(encoding="utf-8")
+        self.assertEqual(len(rows), 128)
+        self.assertEqual(sum(c["size"] for c in model["clusters"]), len(rows))
+        self.assertIn(f"{len(rows)} UKO, {len(model['clusters'])} klaster", result.stdout)
+        for cluster in model["clusters"]:
+            self.assertIn(f"{cluster['id']}: {cluster['label']} [{cluster['urgency']}]", result.stdout)
+        self.assertTrue(report.startswith("# Evaluasi Anomaly Clustering UKO"))
+
+    def test_fixed_k_and_an_earlier_position_date(self):
+        with tempfile.TemporaryDirectory() as folder:
+            result = self.run_script("--k", "4", "--as-of", "2026-09-30", *self.outputs(folder))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            model = json.loads((Path(folder) / "m.json").read_text(encoding="utf-8"))
+        self.assertEqual((model["k"], model["k_selected_by"], model["as_of"]), (4, "--k", "2026-09-30"))
+
+    def test_invalid_arguments_fail_without_writing(self):
+        for args in (("--k", "128"), ("--k", "1"), ("--as-of", "2999-01-01")):
+            with self.subTest(args=args), tempfile.TemporaryDirectory() as folder:
+                result = self.run_script(*args, *self.outputs(folder))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("ValueError", result.stderr)
+                self.assertEqual(list(Path(folder).iterdir()), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

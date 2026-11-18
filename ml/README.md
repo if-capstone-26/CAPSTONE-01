@@ -252,13 +252,24 @@ scripts/clustering/
 └── report.py              # Markdown report
 scripts/run_clustering.py  # CLI: train + write model, assignments, report
 notebooks/eda.ipynb
-tests/test_datagen.py, tests/test_ews.py, tests/test_ews_thresholds.py, tests/test_eda.py, tests/test_clustering.py
+tests/test_datagen.py, tests/test_ews.py, tests/test_ews_thresholds.py, tests/test_eda.py, tests/test_clustering.py,
+tests/test_clustering_validation.py
 ```
 
 The CI job `ML unit tests (EWS thresholds)` runs the whole `ml/tests` suite on every pull request and on
 `main`, and the staging deploy waits for CI. `tests/test_ews_thresholds.py` pins the limits in
 `scripts/ews/config.py` and checks each rule on both sides of them, so changing a threshold means updating
 `EXPECTED_LIMITS` in that test in the same change.
+
+`tests/test_clustering_validation.py` checks the trained clustering as a whole: retraining on `ml/data` must
+reproduce the committed `models/anomaly_clustering.json`, `reports/clustering_assignments.csv` and
+`reports/clustering_evaluation.md` (floats within 1e-6), so re-run `scripts/run_clustering.py` and commit its
+outputs whenever the clustering code or the data change. It also checks the model rules (k choice, one Normal
+cluster, labels and urgency from the centres, nearest-centre assignment), stability (same result twice, ≥ 95%
+of the offices keep their main anomaly when the input order is shuffled), planted worst-case metrics moving a
+healthy office to a matching cluster, quality gates against the scenarios (`MIN_ARI`, `MIN_NMI`,
+`MIN_DETECTION_*`, a margin below the report) and the CLI end to end. A deliberate drop in quality means
+lowering a gate in the same change, with the reason.
 
 Each simulation stage has its own random stream (`datagen.RNG_STREAMS`), so changing one stage does not alter
 the random numbers of the others. Reuse the generator via `datagen.simulate()` / `generate_all()` /
