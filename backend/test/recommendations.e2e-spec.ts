@@ -4,6 +4,7 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { AppModule } from './../src/app.module.js';
 import { PrismaService } from './../src/prisma/prisma.service.js';
+import { SEED_USERS } from './support/seed-users.js';
 
 const INGEST_KEY = 'test-ingest-key';
 
@@ -14,12 +15,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
     const ids: Record<string, string> = {};
 
     const as = (email: string) => ({ 'X-User-Id': ids[email] });
-    const BUDI = 'ops.medan1.unit@example.com';
-    const SARI = 'ops.medan1.kk@example.com';
-    const HENDRA = 'ops.medan2.kcp@example.com';
-    const AREA_MEDAN1 = 'area.medan1@example.com';
-    const AREA_MEDAN2 = 'area.medan2@example.com';
-    const REGIONAL = 'regional.sumut@example.com';
+    const BUDI = SEED_USERS.budi;
+    const SARI = SEED_USERS.sari;
+    const HENDRA = SEED_USERS.hendra;
+    const AREA_MEDAN1 = SEED_USERS.areaMedan1;
+    const AREA_MEDAN2 = SEED_USERS.areaMedan2;
+    const REGIONAL = SEED_USERS.regional;
 
     beforeAll(async () => {
       process.env.INGEST_API_KEY = INGEST_KEY;

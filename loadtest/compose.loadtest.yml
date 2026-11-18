@@ -1,0 +1,21 @@
+# Load-test stack: a separate Compose project with its own database volume and ports, so the
+# development database is never touched. Use it only with the project name capstone-loadtest:
+#
+#   docker compose -p capstone-loadtest -f docker-compose.yml -f loadtest/compose.loadtest.yml up -d --build db migrate backend
+#
+# Dashboard data comes from ml/data (full synthetic set: 128 UKO x 669 days), mounted read-only
+# exactly as in development; the database holds users, runs and selections from the seed.
+services:
+  db:
+    ports: !override
+      - "127.0.0.1:55432:5432"
+
+  migrate:
+    command: ["sh", "-c", "npx prisma migrate deploy && npx prisma db seed"]
+
+  backend:
+    ports: !override
+      - "127.0.0.1:3300:3000"
+    environment:
+      # Ingest stays disabled: the load test never calls /api/ingest/*.
+      INGEST_API_KEY: ""
