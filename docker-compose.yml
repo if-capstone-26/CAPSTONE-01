@@ -77,6 +77,46 @@ services:
         condition: service_healthy
     restart: "no"
 
+  # LLM summary job (#77): `docker compose --profile llm up -d ollama`, pull the model once with
+  # `docker compose exec ollama ollama pull qwen2.5:7b-instruct`, then `docker compose --profile llm run --rm llm`.
+  ollama:
+    profiles: ["llm"]
+    image: ollama/ollama:0.34.0
+    volumes:
+      - ollama_models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  llm:
+    profiles: ["llm"]
+    build:
+      context: ./ml
+      args:
+        REQUIREMENTS: requirements-llm.txt
+    environment:
+      INGEST_API_KEY: ${INGEST_API_KEY:-}
+      OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b-instruct}
+      LLM_UKO_CODES: ${LLM_UKO_CODES:-1001,1005,1007,1027,1074}
+    volumes:
+      - ./ml/data:/app/data:ro
+    command:
+      - sh
+      - -c
+      - >-
+        python scripts/run_ews.py --report /tmp/ews_evaluation.md --output /tmp/ews_alerts.json &&
+        python scripts/run_llm.py --ews-alerts /tmp/ews_alerts.json --output /tmp/llm_summaries.json
+        --post http://backend:3000/api/ingest/runs
+    depends_on:
+      backend:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+    restart: "no"
   frontend:
     build:
       context: ./frontend
@@ -98,3 +138,4 @@ services:
 
 volumes:
   db_data:
+  ollama_models:

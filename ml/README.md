@@ -202,6 +202,70 @@ assigns new data without refitting. Each cluster also carries its members' media
 summary (#77) uses as `cluster_median`. Scenarios are used only to evaluate (adjusted Rand index, and the
 share of each scenario whose planted anomaly shows up), never as input.
 
+## LLM summary and recommendations
+
+`scripts/run_llm.py` writes, per UKO, a summary, one insight per metric with its urgency and trend, and up to 3
+recommendations (the #77 output contract), and with `--post` sends each as a recommendation run to
+`POST /api/ingest/runs` (addressed by `ukoCode`). **Every number is computed by code; the LLM only interprets.**
+
+```bash
+pip install -r ml/requirements-llm.txt
+ollama pull qwen2.5:7b-instruct                                        # once; Ollama must be running
+python ml/scripts/run_ews.py --output ml/reports/ews_alerts.json       # EWS alerts for the input (optional)
+python ml/scripts/run_llm.py --ews-alerts ml/reports/ews_alerts.json --uko 1027 1094
+python ml/scripts/run_llm.py --provider template                       # no model: rule-based text, same contract
+```
+
+In Docker (profile `llm`, not started by a plain `docker compose up`):
+
+```bash
+docker compose --profile llm up -d ollama
+docker compose exec ollama ollama pull qwen2.5:7b-instruct
+docker compose --profile llm run --rm llm                              # EWS -> LLM -> backend, for LLM_UKO_CODES
+```
+
+`OLLAMA_URL`, `OLLAMA_MODEL` and `LLM_UKO_CODES` come from `.env` (see `.env.example`); set
+`OLLAMA_URL=http://host.docker.internal:11434` to use an Ollama installed on the host instead.
+
+**Pipeline.**
+
+1. **Input builder** (`llm/inputs.py`, `llm/metrics.py`): per metric (DPK, Kredit, NPL, Kol-2, CKPN, CoF, CoC,
+   CIR, BOPO) the value on `as_of` (ratios and CKPN over the trailing 30 days), the MoM change (same day a
+   month earlier) and YTD change (vs 31 December), the median and rank inside the UKO's anomaly cluster
+   (`models/anomaly_clustering.json`), and the EWS alerts active or seen in the last 30 days. Lending metrics
+   are left out for offices that do not lend. The code also decides each metric's **urgency** (anomaly score
+   ≥ 1σ / 2σ, EWS ceilings, EWS alert severity) and **trend** (MoM change against the good direction), and
+   states each value's position against the cluster median, and turns every number into an Indonesian display string ("4,2%", "+0,6 pp", "Rp1,23 T"). The model sees only
+   those strings (`llm_view`), never raw floats.
+2. **Prompt** (`llm/prompt.py`): Indonesian system rules, one few-shot example, the UKO input. Each metric
+   carries a standard action (`contoh_tindakan`, `llm/config.py` `ACTIONS`) that grounds the recommendations.
+3. **Model** (`llm/clients.py`): Ollama `/api/chat` with `format` = a JSON schema of the text only (constrained
+   decoding): one required insight per metric key, a summary and recommendations; identifiers, urgency and
+   trend are added by code (`from_model`). Temperature 0.2, fixed seed.
+4. **Validation and retry** (`llm/schema.py`, `llm/generate.py`): schema check, priorities 1..n, every number in the text must appear in the input, and it must be used
+   correctly (`llm/consistency.py`): "di atas / di bawah median" must match the code's comparison, a "batas" must
+   be the metric's EWS ceiling (given to the model as `batas_ews`), a MoM / YTD change must be that metric's own change with its unit, an EWS alert may be
+   mentioned only for a metric that has one, and the trend word must match the computed trend. A rejected answer
+   is sent back with the errors, up to 3 attempts; then the rule-based template (`TemplateClient`) is used and
+   the run is tagged `+template-<prompt version>`. Urgency and trend are always reset to the computed values.
+5. **Ingestion** (`llm/ingest.py`): one run per UKO, its cluster as the run cluster, recommendations ranked by
+   priority (`baseScore` 5, 4, 3); the full input and output are stored in the run's `metrics` for audit. UKO
+   without an active operational user are rejected by the backend and skipped.
+
+**Model choice.** Candidates compared for Indonesian quality, cost, structured output and where data goes:
+
+| Candidate | Indonesian | Cost | Structured output | Data / deployment |
+| --- | --- | --- | --- | --- |
+| **Qwen 2.5 7B Instruct (Ollama)** ✅ | good, multilingual training | free, CPU/GPU of the host | JSON schema via `format` | stays on our server |
+| Llama 3.1 8B Instruct (Ollama) | fair, weaker than Qwen in Indonesian | free | JSON schema via `format` | stays on our server |
+| Gemini API | very good | free tier, then per token | native JSON schema | sent to Google |
+| Claude API | very good | per token | tool use / JSON | sent to Anthropic; the team agreed not to put Claude on the VPS |
+
+**Approach.** Prompting with one few-shot example plus schema-constrained decoding, not fine-tuning: the task is
+interpretation of numbers already computed, the output shape is enforced by the schema and the validator,
+and there is no labelled set of expert summaries to fine-tune (LoRA) on. The adapter keeps the provider
+swappable (`OLLAMA_MODEL`, or a new client class).
+
 ## Exploratory data analysis
 
 `notebooks/eda.ipynb` explores every dataset (structure, data quality, DPK, loans, ratios, rates, seasonality,
@@ -251,8 +315,21 @@ scripts/clustering/
 ├── evaluate.py            # comparison with the scenario ground truth
 └── report.py              # Markdown report
 scripts/run_clustering.py  # CLI: train + write model, assignments, report
+scripts/llm/
+├── config.py              # model settings, metric catalogue of the LLM input, allowed values
+├── formatting.py          # Indonesian display strings, number extraction
+├── metrics.py             # metric values on a date, MoM / YTD changes
+├── inputs.py              # input builder: cluster stats, EWS alerts, urgency, trend, LLM view
+├── prompt.py              # system prompt, few-shot example, retry message
+├── clients.py             # Ollama adapter, rule-based template
+├── schema.py              # output schema, validation, normalisation
+├── consistency.py         # numbers used correctly: median comparison, limits, MoM / YTD
+├── generate.py            # ask -> validate -> retry -> template fallback
+└── ingest.py              # backend /api/ingest/runs payload
+scripts/run_llm.py         # CLI: build inputs, generate, write, post
 notebooks/eda.ipynb
-tests/test_datagen.py, tests/test_ews.py, tests/test_ews_thresholds.py, tests/test_eda.py, tests/test_clustering.py
+tests/test_datagen.py, tests/test_ews.py, tests/test_ews_thresholds.py, tests/test_eda.py, tests/test_clustering.py,
+tests/test_llm.py
 ```
 
 The CI job `ML unit tests (EWS thresholds)` runs the whole `ml/tests` suite on every pull request and on
