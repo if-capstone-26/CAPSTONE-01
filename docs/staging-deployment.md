@@ -224,7 +224,7 @@ Buka `https://<domain-asli>` lalu masuk di halaman login dengan salah satu akun 
 
 ## Alur deploy normal dan rollback
 
-Deploy normal berjalan otomatis setelah CI sukses pada `main`. Workflow memakai tag SHA untuk deployment, sementara tag `staging` tetap menunjuk build staging terbaru. Host memeriksa health melalui proxy, mencetak `docker compose ps`, dan hanya memangkas dangling images.
+Deploy normal berjalan otomatis setelah CI sukses pada `main`. Workflow memakai tag SHA untuk deployment, sementara tag `staging` tetap menunjuk build staging terbaru. Image di VPS dikelola sebagai cache LRU. `/opt/capstone/release-history` mencatat tag yang di-deploy, dari yang paling lama sampai yang terbaru. Image dari `KEEP_RELEASES` (3) rilis terakhir tetap disimpan, sedangkan rilis yang lebih lama dihapus sebelum image baru ditarik. Bila setelah itu ruang disk masih di bawah `MIN_FREE_MB` (2048 MB), semua rilis lama ikut dihapus. Bila ruang masih kurang juga, deploy berhenti dengan pesan yang jelas. Image yang dipakai container tidak pernah dihapus. Setelah health check lolos, host mencetak `docker compose ps`, mencatat rilis ini sebagai yang terbaru, lalu menghapus rilis di luar tiga terakhir.
 
 Untuk rollback, pilih tag `sha-<commit-lama>` dari GitHub Packages. Pada VPS, jalankan kedua perintah dengan tag yang sama:
 
@@ -234,7 +234,7 @@ IMAGE_TAG=sha-TAG_LAMA docker compose pull
 IMAGE_TAG=sha-TAG_LAMA docker compose up -d --remove-orphans
 ```
 
-Ganti `TAG_LAMA` dengan 12 karakter SHA yang ingin dipakai. Perintah `IMAGE_TAG=...` hanya berlaku untuk command tersebut; nilai `.env` tetap dipakai setelahnya. Untuk rollback menetap, ubah `IMAGE_TAG` di `/opt/capstone/.env` ke tag SHA lama. Perhatikan bahwa rollback image tidak otomatis membatalkan perubahan schema database; periksa kompatibilitas migrasi sebelum rollback backend.
+Ganti `TAG_LAMA` dengan 12 karakter SHA yang ingin dipakai. Untuk tiga rilis terakhir di `/opt/capstone/release-history`, image-nya masih ada di VPS sehingga `pull` langsung selesai; rilis yang lebih lama ditarik ulang dari GHCR. Perintah `IMAGE_TAG=...` hanya berlaku untuk command tersebut; nilai `.env` tetap dipakai setelahnya. Untuk rollback menetap, ubah `IMAGE_TAG` di `/opt/capstone/.env` ke tag SHA lama. Perhatikan bahwa rollback image tidak otomatis membatalkan perubahan schema database; periksa kompatibilitas migrasi sebelum rollback backend.
 
 ## Backup dan restore database
 
@@ -298,7 +298,25 @@ docker compose logs --tail=100 db
 | Login gagal dengan 401 | Email atau password salah. Password semua akun demo adalah `SEED_PASSWORD` (atau `Demo1234!` jika kosong) dari deploy terakhir. Periksa `docker compose logs migrate`. Lima kegagalan per email dalam 15 menit memberi 429. |
 | Setelah login langsung kembali ke halaman login | Sesi kedaluwarsa (`SESSION_TTL_HOURS`) atau request ber-token tidak diteruskan ke backend. |
 | API dashboard mendapat 401 tanpa token | Staging memakai `AUTH_ALLOW_USER_HEADER=false`, jadi header `X-User-Id` selalu ditolak. Masuk lewat halaman login. |
+| Deploy gagal dengan `no space left on device` atau `Only ... MB free` | Disk VPS penuh. Lihat bagian [Disk penuh](#disk-penuh) di bawah. |
 | Health check deployment timeout | Periksa DNS, sertifikat Caddy, `docker compose ps`, dan log proxy/backend. Workflow juga mencetak log service saat timeout. |
+
+### Disk penuh
+
+Sebelum perbaikan ini, deploy hanya memangkas dangling images, sehingga image `sha-<commit>` lama tidak pernah terhapus dan menumpuk sampai disk penuh. Sekarang workflow hanya menyimpan tiga rilis terakhir (cache LRU, lihat [Alur deploy normal dan rollback](#alur-deploy-normal-dan-rollback)). Bila disk sudah terlanjur penuh, atau penyebabnya di luar Docker, bebaskan ruang secara manual di VPS:
+
+```bash
+df -h / /var/lib/docker /var/lib/containerd
+docker system df
+cd /opt/capstone
+docker image prune --all --force
+docker builder prune --all --force
+docker container prune --force
+```
+
+Perintah di atas hanya menghapus image, build cache, dan container yang tidak dipakai; container yang sedang berjalan dan volume data tetap aman. Jangan memakai `docker system prune --volumes` atau `docker compose down -v`, karena keduanya bisa menghapus volume database dan sertifikat Caddy.
+
+Bila ruang masih kurang, cari folder terbesar dengan `sudo du -xh --max-depth=2 / | sort -h | tail -20`. Penyebab umum di luar Docker adalah journal sistem (`sudo journalctl --vacuum-size=200M`), cache paket (`sudo apt-get clean`), dan backup di `/opt/capstone/backups` yang disimpan tujuh buah. Setelah ruang cukup, jalankan ulang workflow **Deploy staging** dari tab Actions.
 
 ## Catatan keamanan staging
 
