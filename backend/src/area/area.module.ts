@@ -9,5 +9,6 @@ import { AreaService } from './area.service.js';
   imports: [AuthModule, UkoModule],
   controllers: [AreaController],
   providers: [AreaService, AreaAccessService],
+  exports: [AreaAccessService],
 })
 export class AreaModule {}

@@ -202,6 +202,20 @@ assigns new data without refitting. Each cluster also carries its members' media
 summary (#77) uses as `cluster_median`. Scenarios are used only to evaluate (adjusted Rand index, and the
 share of each scenario whose planted anomaly shows up), never as input.
 
+### Serving the clusters
+
+`scripts/post_clustering.py` loads the committed model, assigns every UKO at the latest date (or `--as-of`)
+with `predict` (no refit) and posts the run to the backend's `POST /api/ingest/clusters` with `INGEST_API_KEY`
+as `X-Api-Key`. The backend aggregates and groups the latest run per jurisdiction, area and UKO (see
+`backend/README.md`). Docker runs it as the `clustering` job:
+
+```bash
+docker compose --profile jobs run --rm --build clustering
+python ml/scripts/post_clustering.py --output payload.json   # locally: only write the payload
+```
+
+Re-run it whenever `ml/data` or the committed model changes.
+
 ## Exploratory data analysis
 
 `notebooks/eda.ipynb` explores every dataset (structure, data quality, DPK, loans, ratios, rates, seasonality,
@@ -251,9 +265,10 @@ scripts/clustering/
 ├── evaluate.py            # comparison with the scenario ground truth
 └── report.py              # Markdown report
 scripts/run_clustering.py  # CLI: train + write model, assignments, report
+scripts/post_clustering.py # CLI: assign with the committed model + post to the backend
 notebooks/eda.ipynb
 tests/test_datagen.py, tests/test_ews.py, tests/test_ews_thresholds.py, tests/test_eda.py, tests/test_clustering.py,
-tests/test_clustering_validation.py
+tests/test_clustering_validation.py, tests/test_post_clustering.py
 ```
 
 The CI job `ML unit tests (EWS thresholds)` runs the whole `ml/tests` suite on every pull request and on

@@ -77,6 +77,20 @@ services:
         condition: service_healthy
     restart: "no"
 
+  clustering:
+    profiles: ["jobs"]
+    build: ./ml
+    environment:
+      INGEST_API_KEY: ${INGEST_API_KEY:-}
+    volumes:
+      - ./ml/data:/app/data:ro
+      - ./ml/models:/app/models:ro
+    command: ["python", "scripts/post_clustering.py", "--post", "http://backend:3000/api/ingest/clusters"]
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: "no"
+
   frontend:
     build:
       context: ./frontend

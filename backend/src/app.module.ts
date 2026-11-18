@@ -1,6 +1,7 @@
 import { Module, ValidationPipe } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_PIPE } from '@nestjs/core';
+import { AnomalyClustersModule } from './anomaly-clusters/anomaly-clusters.module.js';
 import { AreaModule } from './area/area.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { HealthModule } from './health/health.module.js';
@@ -17,6 +18,7 @@ import { UkoModule } from './uko/uko.module.js';
     UkoModule,
     AreaModule,
     RecommendationsModule,
+    AnomalyClustersModule,
   ],
   providers: [
     {
