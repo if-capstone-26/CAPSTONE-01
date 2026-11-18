@@ -198,21 +198,75 @@ jobs:
             ssh "${ssh_args[@]}" "${STAGING_USER}@${STAGING_HOST}" \
               'IFS= read -r ghcr_user; docker login ghcr.io --username "$ghcr_user" --password-stdin'
 
-      - name: Deploy, check health, and prune dangling images
+      - name: Evict old releases (LRU), deploy, and check health
         shell: bash
         env:
           STAGING_HOST: ${{ secrets.STAGING_HOST }}
           STAGING_USER: ${{ secrets.STAGING_USER }}
           IMAGE_TAG: ${{ steps.image.outputs.tag }}
+          # Room to pull and unpack the new backend, migrate and frontend images, with a margin for the database.
+          MIN_FREE_MB: "2048"
+          # Releases whose images stay on the VPS (this one included), so a recent rollback needs no pull.
+          KEEP_RELEASES: "3"
         run: |
           set -euo pipefail
           ssh_args=(-i "$RUNNER_TEMP/staging-deploy-key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o BatchMode=yes)
           ssh "${ssh_args[@]}" \
             "${STAGING_USER}@${STAGING_HOST}" \
-            "IMAGE_TAG='$IMAGE_TAG' STAGING_DOMAIN='$STAGING_DOMAIN' bash -s" <<'REMOTE'
+            "IMAGE_TAG='$IMAGE_TAG' STAGING_DOMAIN='$STAGING_DOMAIN' MIN_FREE_MB='$MIN_FREE_MB' KEEP_RELEASES='$KEEP_RELEASES' bash -s" <<'REMOTE'
           set -Eeuo pipefail
           trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
           cd /opt/capstone
+
+          # LRU image cache. Every deploy pulls new sha-<commit> images, and the old ones kept their tag, so the
+          # former dangling-only prune never removed them and the disk filled up ("no space left on device").
+          # Docker does not record when an image was last used, so release-history lists the deployed tags,
+          # most recent last: the images of the last KEEP_RELEASES releases stay for a quick rollback and older
+          # ones are evicted. Images used by a container are never removed (docker refuses), and GHCR keeps
+          # every tag, so an evicted release can still be pulled again.
+          app_images=(
+            ghcr.io/if-capstone-26/capstone-01-backend
+            ghcr.io/if-capstone-26/capstone-01-migrate
+            ghcr.io/if-capstone-26/capstone-01-frontend
+          )
+          history_file=/opt/capstone/release-history
+          touch "$history_file"
+
+          # Removes every sha- tag of the app images except the given ones, then dangling layers.
+          evict_releases() {
+            local keep=" $* " repo ref
+            for repo in "${app_images[@]}"; do
+              while IFS= read -r ref; do
+                [[ "${ref##*:}" == sha-* && "$keep" != *" ${ref##*:} "* ]] || continue
+                if docker image rm "$ref" >/dev/null 2>&1; then echo "Evicted $ref"; fi
+              done < <(docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}')
+            done
+            docker image prune --force >/dev/null
+          }
+
+          # Layers live in the Docker root, or in /var/lib/containerd with the containerd image store.
+          image_dirs=("$(docker info --format '{{.DockerRootDir}}')")
+          [[ -d /var/lib/containerd ]] && image_dirs+=(/var/lib/containerd)
+          free_mb() {
+            df --output=avail -m "${image_dirs[@]}" | tail -n +2 | sort -n | head -n 1 | tr -d ' '
+          }
+
+          # Before the pull: room for this release plus the KEEP_RELEASES - 1 most recent ones.
+          mapfile -t recent < <(tail -n "$((KEEP_RELEASES - 1))" "$history_file")
+          evict_releases "$IMAGE_TAG" "${recent[@]}"
+          if (( $(free_mb) < MIN_FREE_MB )); then
+            echo "Low on disk after the LRU eviction; evicting every older release and the build cache." >&2
+            evict_releases "$IMAGE_TAG"
+            docker builder prune --all --force >/dev/null 2>&1 || true
+          fi
+          echo "Free disk space for images (${image_dirs[*]}): $(free_mb) MB"
+          if (( $(free_mb) < MIN_FREE_MB )); then
+            echo "Only $(free_mb) MB free, need ${MIN_FREE_MB} MB to pull the new images." >&2
+            echo "Free space on the VPS first (docs/staging-deployment.md, Disk penuh)." >&2
+            df -h "${image_dirs[@]}" /opt/capstone >&2 || true
+            docker system df >&2 || true
+            exit 1
+          fi
 
           docker compose pull
           docker compose up -d --remove-orphans
@@ -248,5 +302,12 @@ jobs:
             exit 1
           fi
           docker compose ps
-          docker image prune --force
+
+          # Mark this release as the most recently used and keep only the last KEEP_RELEASES.
+          { grep -vxF "$IMAGE_TAG" "$history_file" || true; echo "$IMAGE_TAG"; } | tail -n "$KEEP_RELEASES"             > "${history_file}.new"
+          mv "${history_file}.new" "$history_file"
+          mapfile -t recent < "$history_file"
+          evict_releases "${recent[@]}"
+          echo "Releases kept on the VPS: ${recent[*]}"
+          df -h "${image_dirs[@]}"
           REMOTE
