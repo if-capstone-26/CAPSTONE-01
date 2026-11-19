@@ -38,6 +38,11 @@ The API runs on `http://localhost:3000/api` by default.
 | GET    | `/api/selections` | user | Selection history in the caller's jurisdiction. Filters: `ukoCode`, `areaCode`, `userId`, `from`, `to` (`YYYY-MM-DD`, WIB), `page`, `pageSize` (≤ 100) |
 | GET    | `/api/selections/stats` | user | Total selections + top 10 recommendations, same filters |
 | POST   | `/api/ingest/runs` | `X-Api-Key` | Store a run produced by the ML service (see `dto/ingest-run.dto.ts`) |
+| GET    | `/api/anomaly-clusters` | area, regional | Latest anomaly clustering run over the caller's jurisdiction: UKO count per urgency, and per cluster the count by urgency, area and office type |
+| GET    | `/api/anomaly-clusters/:id` | area, regional | One cluster (label, urgency, anomaly metrics, centroid, median) and its members in the jurisdiction, most urgent first |
+| GET    | `/api/areas/:code/anomaly-clusters` | area, regional | One area's UKOs grouped by cluster (`403` outside jurisdiction, `404` unknown) |
+| GET    | `/api/uko/:code/cluster` | user | The cluster, anomalies, metric values and scores of one UKO (`403` outside jurisdiction, `404` unknown or not clustered) |
+| POST   | `/api/ingest/clusters` | `X-Api-Key` | Store a clustering run from `ml/scripts/post_clustering.py` (see `anomaly-clusters/dto/ingest-clusters.dto.ts`) |
 
 "UKO" = `operational` role: only UKO users can generate and choose recommendations; area and regional heads review the history. IDs are returned as strings.
 
@@ -78,6 +83,10 @@ Building blocks in `src/auth/`:
 
 `/api/uko` serves real DPK figures from the CSVs in `ML_DATA_DIR` (default `../ml/data`) for every office, and alerts from `ews_alerts`, filled by the EWS job through `POST /api/ingest/ews`. Credit, CIR and CKPN KPIs, products and analysis are still placeholders from `uko.dummy.ts`. Jurisdiction is checked against the `ukos` table.
 
+## Anomaly clustering
+
+The clustering job (`ml/scripts/post_clustering.py`, compose service `clustering`) assigns every UKO to a cluster of the committed model `ml/models/anomaly_clustering.json` and posts the run to `POST /api/ingest/clusters`. Each ingest adds one row to `clustering_runs` (model version, position date, cluster definitions as JSON) and one row per UKO to `cluster_assignments`; the read endpoints always use the latest run and return `404` until one exists. The payload is rejected with `400` when a UKO code is unknown, a UKO is in a cluster the run does not define, or a metric map does not cover exactly the run's metrics. Metric values are `null` where a ratio does not apply (e.g. CoC at a Kantor Kas).
+
 ## Recommendation flow
 
 1. **Summarize:** the rule engine (`recommendations/rules.ts`) compares the user's latest `metric_values` with targets (direction-aware) and writes `summary_runs.summary_text` + a metrics snapshot.
@@ -100,6 +109,7 @@ src/
 ├── generated/prisma/           # generated Prisma client (gitignored)
 ├── prisma/                     # global PrismaModule / PrismaService
 ├── auth/                       # login/logout, sessions, bearer + X-User-Id guard, @Roles, @CurrentUser, jurisdiction, GET /me
+├── anomaly-clusters/           # clustering ingest, aggregation and grouping per jurisdiction / area / UKO
 ├── common/                     # serialization helpers, ParseBigIntPipe
 ├── recommendations/            # runs, selections, history, ingest, rules + scoring
 ├── health/                     # health check

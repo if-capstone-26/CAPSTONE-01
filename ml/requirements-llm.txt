@@ -1,5 +1,5 @@
-# LLM summary and recommendations (scripts/run_llm.py, scripts/llm/). Used by the `llm` Docker job.
-# The model runs in Ollama (separate service); this side only needs the clustering and EWS stack, the HTTP
+# LLM summary and recommendations (scripts/run_llm.py, scripts/llm/). The Docker image already installs these.
+# The model runs in Ollama (separate service); this side only needs the EWS and clustering stack, the HTTP
 # calls use the standard library.
 -r requirements-ews.txt
-scikit-learn==1.5.2
+-r requirements-clustering.txt

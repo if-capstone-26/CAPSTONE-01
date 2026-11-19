@@ -1,9 +1,8 @@
 FROM python:3.12-slim
-# requirements-ews.txt for the EWS job; the llm job builds with requirements-llm.txt (adds the clustering).
-ARG REQUIREMENTS=requirements-ews.txt
 WORKDIR /app
-COPY requirements*.txt ./
-RUN pip install --no-cache-dir -r ${REQUIREMENTS}
+# One image for the ews, clustering and llm jobs (the LLM itself runs in the ollama service).
+COPY requirements.txt requirements-ews.txt requirements-clustering.txt ./
+RUN pip install --no-cache-dir -r requirements-ews.txt -r requirements-clustering.txt
 COPY scripts ./scripts
 COPY models ./models
 USER nobody

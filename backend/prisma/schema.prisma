@@ -108,8 +108,9 @@ model Uko {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   area      Area       @relation(fields: [areaId, regionId], references: [id, regionId], onDelete: NoAction, onUpdate: NoAction, map: "fk_ukos_area")
-  users     User[]
-  ewsAlerts EwsAlert[]
+  users              User[]
+  ewsAlerts          EwsAlert[]
+  clusterAssignments ClusterAssignment[]
 
   @@unique([id, areaId, regionId], map: "uq_ukos_id_scope")
   @@index([areaId], map: "ix_ukos_area")
@@ -140,6 +141,41 @@ model EwsAlert {
   @@index([ukoId, lastSeenOn], map: "ix_ews_alerts_uko_last_seen")
   @@index([ukoId, isActive], map: "ix_ews_alerts_uko_active")
   @@map("ews_alerts")
+}
+
+model ClusteringRun {
+  id           BigInt   @id @default(autoincrement())
+  modelVersion String   @map("model_version") @db.VarChar(64)
+  asOf         DateTime @map("as_of") @db.Date
+  k            Int      @db.SmallInt
+  metrics      String[]
+  clusters     Json
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  assignments ClusterAssignment[]
+
+  @@map("clustering_runs")
+}
+
+model ClusterAssignment {
+  id         BigInt      @id @default(autoincrement())
+  runId      BigInt      @map("run_id")
+  ukoId      BigInt      @map("uko_id")
+  clusterId  Int         @map("cluster_id") @db.SmallInt
+  officeType String      @map("office_type") @db.VarChar(32)
+  urgency    EwsSeverity
+  anomalies  String[]
+  distance   Decimal     @db.Decimal(14, 6)
+  values     Json
+  scores     Json
+
+  run ClusteringRun @relation(fields: [runId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  uko Uko           @relation(fields: [ukoId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([runId, ukoId], map: "uq_cluster_assignments_uko")
+  @@index([runId, clusterId], map: "ix_cluster_assignments_cluster")
+  @@index([ukoId], map: "ix_cluster_assignments_uko")
+  @@map("cluster_assignments")
 }
 
 model User {

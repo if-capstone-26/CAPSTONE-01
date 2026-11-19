@@ -118,7 +118,10 @@ jobs:
       - name: Check test dependencies
         run: python -c "import arch, scipy, statsmodels, sklearn"
 
-      - name: Run unit tests
+      # Includes the clustering validation suite (test_clustering_validation.py): it retrains the model on
+      # ml/data and fails when the committed model, assignments or report are stale, a model rule breaks,
+      # or the agreement with the ground-truth scenarios drops below its gates.
+      - name: Run unit tests and clustering validation
         run: python -m unittest discover -s ml/tests -v
 
   frontend:

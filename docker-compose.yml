@@ -93,10 +93,7 @@ services:
 
   llm:
     profiles: ["llm"]
-    build:
-      context: ./ml
-      args:
-        REQUIREMENTS: requirements-llm.txt
+    build: ./ml
     environment:
       INGEST_API_KEY: ${INGEST_API_KEY:-}
       OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
@@ -104,6 +101,7 @@ services:
       LLM_UKO_CODES: ${LLM_UKO_CODES:-1001,1005,1007,1027,1074}
     volumes:
       - ./ml/data:/app/data:ro
+      - ./ml/models:/app/models:ro
     command:
       - sh
       - -c
@@ -117,6 +115,21 @@ services:
       ollama:
         condition: service_healthy
     restart: "no"
+
+  clustering:
+    profiles: ["jobs"]
+    build: ./ml
+    environment:
+      INGEST_API_KEY: ${INGEST_API_KEY:-}
+    volumes:
+      - ./ml/data:/app/data:ro
+      - ./ml/models:/app/models:ro
+    command: ["python", "scripts/post_clustering.py", "--post", "http://backend:3000/api/ingest/clusters"]
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: "no"
+
   frontend:
     build:
       context: ./frontend
