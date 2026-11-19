@@ -2,8 +2,15 @@
 
 K-Means centres whose scores are all below ANOMALY_WARNING describe the same thing, offices without anomalies,
 so they are merged into one "Normal" cluster (id 0). The other centres become anomaly clusters 1..n, ordered from
-mildest to most severe. Every assignment, training included, comes from `ClusterModel.predict` (nearest centre),
-so the cluster sizes in the JSON always match the assignment CSV.
+mildest to most severe. Every assignment, training included, comes from `ClusterModel.predict`, so the cluster
+sizes in the JSON always match the assignment CSV.
+
+`predict` takes the nearest centre, with one rule on top: an office's cluster must name at least one of its
+critical metrics, so a critical office is never left in Normal. K-Means only forms clusters for anomaly patterns
+that are common enough, so an office with one extreme but rare anomaly (e.g. its loans falling to zero) can sit
+nearer the Normal centre, or a centre about another metric, than any centre naming it. Such an office goes to the
+nearest anomaly cluster that names its worst critical metric (then its next one), or to the nearest anomaly
+cluster when none names any of them.
 """
 
 from __future__ import annotations
@@ -69,9 +76,40 @@ class ClusterModel:
         return anomaly_scores(features, self.reference)[self.metrics]
 
     def predict(self, features: pd.DataFrame) -> pd.Series:
-        """Cluster id of the nearest centre, per office."""
+        """Cluster id per office: the nearest centre, unless that cluster names none of the office's critical
+        metrics (Normal names none); then `critical_cluster`."""
+        scores = self.scores(features)
         centers, ids = self.center_table()
-        return nearest(self.scores(features).to_numpy(), centers, ids, features.index)
+        assigned = nearest(scores.to_numpy(), centers, ids, features.index)
+        by_id = {c.id: c for c in self.clusters}
+        for office in assigned.index[scores.max(axis=1) >= ANOMALY_CRITICAL]:
+            critical = flagged_metrics(scores.loc[office], ANOMALY_CRITICAL)
+            if not set(critical) & set(by_id[assigned[office]].anomalies):
+                assigned[office] = self.critical_cluster(scores.loc[office])
+        return assigned
+
+    def critical_cluster(self, scores: pd.Series) -> int:
+        """Anomaly cluster of a critical office: the nearest one naming its worst critical metric (then the next),
+        else the nearest anomaly cluster."""
+        anomalous = self.clusters[1:]
+        if not anomalous:
+            return NORMAL_ID
+        for code in flagged_metrics(scores, ANOMALY_CRITICAL):
+            naming = [c for c in anomalous if code in c.anomalies]
+            if naming:
+                return nearest_cluster(scores, naming, self.metrics)
+        return nearest_cluster(scores, anomalous, self.metrics)
+
+    def distance(self, features: pd.DataFrame) -> pd.Series:
+        """Distance from each office to the nearest centre of the cluster `predict` puts it in."""
+        scores = self.scores(features)
+        assigned = self.predict(features)
+        by_id = {c.id: c for c in self.clusters}
+        return pd.Series(
+            [center_distance(scores.loc[o], by_id[i].centers, self.metrics) for o, i in assigned.items()],
+            index=features.index,
+            name="distance",
+        )
 
     def save(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -87,6 +125,17 @@ class ClusterModel:
 def nearest(scores: np.ndarray, centers: np.ndarray, ids: np.ndarray, index: pd.Index) -> pd.Series:
     distance = np.linalg.norm(scores[:, None, :] - centers[None, :, :], axis=2)
     return pd.Series(ids[distance.argmin(axis=1)], index=index, name="cluster_id")
+
+
+def center_distance(scores: pd.Series, centers: list[dict[str, float]], metrics: list[str]) -> float:
+    """Distance from one office's scores to the nearest of the given centres."""
+    point = scores[metrics].to_numpy(dtype=float)
+    return min(float(np.linalg.norm(point - np.array([c[m] for m in metrics]))) for c in centers)
+
+
+def nearest_cluster(scores: pd.Series, clusters: list[ClusterProfile], metrics: list[str]) -> int:
+    """Id of the cluster (among `clusters`) with the nearest centre."""
+    return min(clusters, key=lambda c: center_distance(scores, c.centers, metrics)).id
 
 
 def fit_kmeans(scores: np.ndarray, k: int) -> KMeans:
@@ -229,7 +278,6 @@ def assignments(model: ClusterModel, features: pd.DataFrame, profile: pd.DataFra
     scores = model.scores(features)
     cluster_id = model.predict(features)
     by_id = {c.id: c for c in model.clusters}
-    centers, ids = model.center_table()
     rows = pd.DataFrame(index=features.index)
     rows["nama"] = profile["NAMA_UKER"]
     rows["tipe"] = profile["TIPE KANTOR"]
@@ -239,8 +287,7 @@ def assignments(model: ClusterModel, features: pd.DataFrame, profile: pd.DataFra
     rows["cluster_urgency"] = cluster_id.map(lambda i: by_id[i].urgency)
     rows["urgency"] = scores.max(axis=1).map(urgency)
     rows["anomalies"] = [",".join(flagged_metrics(scores.loc[o])) for o in scores.index]
-    distance = np.linalg.norm(scores.to_numpy()[:, None, :] - centers[None, :, :], axis=2)
-    rows["distance"] = distance.min(axis=1)
+    rows["distance"] = model.distance(features)
     for code in model.metrics:
         rows[f"value_{code}"] = features[code]
         rows[f"score_{code}"] = scores[code]
