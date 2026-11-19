@@ -200,7 +200,10 @@ The model JSON keeps the median / scale per metric and the K-Means centres of ea
 `ClusterModel.load(...).predict(features)`
 assigns new data without refitting. Each cluster also carries its members' median values, which the LLM
 summary (#77) uses as `cluster_median`. Scenarios are used only to evaluate (adjusted Rand index, and the
-share of each scenario whose planted anomaly shows up), never as input.
+share of each scenario whose planted anomaly shows up), never as input. The `SKENARIO` column of
+`meta/uko_profile.csv` is optional: real data has no such ground truth, and then `run_clustering.py` trains and
+writes the same model and assignments, and the report says there is no scenario evaluation instead of showing
+one.
 
 ### Serving the clusters
 
@@ -289,8 +292,9 @@ lowering a gate in the same change, with the reason.
 Office counts, `--k` bounds and `--as-of` dates are read from the data, so the suite also runs on another
 dataset. The quality gates are baselines for the synthetic `ml/data` only (`BASELINE_DATASET`: position date and
 number of UKO); on any other dataset they skip and ask for new baselines. Without a `SKENARIO` column in
-`meta/uko_profile.csv` the scenario checks skip too, and so do the report and CLI tests, because
-`run_clustering.py` and `write_report` currently need that column to write the evaluation report.
+`meta/uko_profile.csv` only the scenario checks (`ScenarioQualityTest`) skip; the report and CLI tests still
+run, and a CLI test trains on a copy of `ml/data` without the scenario columns and checks that it gives the same
+model and assignments.
 
 Each simulation stage has its own random stream (`datagen.RNG_STREAMS`), so changing one stage does not alter
 the random numbers of the others. Reuse the generator via `datagen.simulate()` / `generate_all()` /

@@ -14,9 +14,11 @@ the scenario checks are skipped.
 
 from __future__ import annotations
 
+import csv
 import functools
 import json
 import math
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -50,7 +52,7 @@ from clustering.config import (  # noqa: E402
 from clustering.evaluate import agreement, detection  # noqa: E402
 from clustering.features import build_features, first_dates, latest_date, load_series  # noqa: E402
 from clustering.model import ClusterModel, assignments, severity_order, train  # noqa: E402
-from clustering.report import write_report  # noqa: E402
+from clustering.report import NO_SCENARIO_TEXT, write_report  # noqa: E402
 from clustering.scoring import flagged_metrics  # noqa: E402
 
 MODEL_PATH = ML_ROOT / "models" / "anomaly_clustering.json"
@@ -58,6 +60,7 @@ ASSIGNMENTS_PATH = ML_ROOT / "reports" / "clustering_assignments.csv"
 REPORT_PATH = ML_ROOT / "reports" / "clustering_evaluation.md"
 RUN_SCRIPT = ML_ROOT / "scripts" / "run_clustering.py"
 SCENARIO_COLUMN = "SKENARIO"
+SCENARIO_COLUMNS = (SCENARIO_COLUMN, "DESKRIPSI_SKENARIO")  # ground truth written by the data generator
 
 # Floats are compared with this tolerance: K-Means inertia differs in the last digits between machines.
 REL_TOL = 1e-6
@@ -152,6 +155,25 @@ class TrainedModel(unittest.TestCase):
         cls.by_id = {c.id: c for c in cls.model.clusters}
 
 
+def read_assignments(path: Path) -> pd.DataFrame:
+    return pd.read_csv(path, index_col="kode_uker", keep_default_na=False)
+
+
+def assert_assignments_close(test: unittest.TestCase, expected: pd.DataFrame, actual: pd.DataFrame) -> None:
+    """Same offices, columns, clusters and text; numbers within ABS_TOL. "" in a CSV is a missing value."""
+    test.assertEqual(list(expected.columns), list(actual.columns))
+    test.assertEqual(list(expected.index), list(actual.index))
+    for column in ("nama", "tipe", "area", "cluster_label", "cluster_urgency", "urgency", "anomalies"):
+        test.assertEqual(expected[column].astype(str).tolist(), actual[column].astype(str).tolist(), column)
+    test.assertEqual(expected["cluster_id"].tolist(), actual["cluster_id"].tolist())
+    numeric = [c for c in expected.columns if c == "distance" or c.startswith(("value_", "score_"))]
+
+    def as_float(frame: pd.DataFrame) -> np.ndarray:
+        return frame[numeric].replace("", np.nan).astype(float).to_numpy()
+
+    np.testing.assert_allclose(as_float(actual), as_float(expected), rtol=0, atol=ABS_TOL)
+
+
 class CommittedArtifactsTest(TrainedModel):
     """The committed model, assignments and report are exactly what training on ml/data produces today.
 
@@ -164,22 +186,12 @@ class CommittedArtifactsTest(TrainedModel):
         assert_close(self, committed, retrained)
 
     def test_committed_assignments_csv_matches_retraining(self):
-        committed = pd.read_csv(ASSIGNMENTS_PATH, index_col="kode_uker", keep_default_na=False)
-        retrained = self.rows
-        self.assertEqual(list(committed.columns), list(retrained.columns))
-        self.assertEqual(list(committed.index), list(retrained.index))
-        for column in ("nama", "tipe", "area", "cluster_label", "cluster_urgency", "urgency", "anomalies"):
-            self.assertEqual(committed[column].astype(str).tolist(), retrained[column].astype(str).tolist(), column)
-        self.assertEqual(committed["cluster_id"].tolist(), retrained["cluster_id"].tolist())
-        numeric = [c for c in committed.columns if c == "distance" or c.startswith(("value_", "score_"))]
-        expected = committed[numeric].replace("", np.nan).astype(float).to_numpy()
-        np.testing.assert_allclose(retrained[numeric].to_numpy(dtype=float), expected, rtol=0, atol=ABS_TOL)
+        assert_assignments_close(self, read_assignments(ASSIGNMENTS_PATH), self.rows)
 
-    @unittest.skipUnless(has_scenarios(), f"write_report needs a {SCENARIO_COLUMN} column")
     def test_committed_report_matches_retraining(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "report.md"
-            write_report(path, self.model, self.rows, self.profile[SCENARIO_COLUMN])
+            write_report(path, self.model, self.rows, self.profile.get(SCENARIO_COLUMN))
             self.assertEqual(path.read_text(encoding="utf-8"), REPORT_PATH.read_text(encoding="utf-8"))
 
     def test_committed_model_alone_reproduces_the_committed_assignment(self):
@@ -424,7 +436,6 @@ class CommandLineTest(unittest.TestCase):
         base = Path(folder)
         return ["--model", str(base / "m.json"), "--assignments", str(base / "a.csv"), "--report", str(base / "r.md")]
 
-    @unittest.skipUnless(has_scenarios(), f"run_clustering.py writes a report that needs a {SCENARIO_COLUMN} column")
     def test_default_run_writes_strict_json_csv_and_report(self):
         offices = len(dataset()[0])
         with tempfile.TemporaryDirectory() as folder:
@@ -440,7 +451,6 @@ class CommandLineTest(unittest.TestCase):
             self.assertIn(f"{cluster['id']}: {cluster['label']} [{cluster['urgency']}]", result.stdout)
         self.assertTrue(report.startswith("# Evaluasi Anomaly Clustering UKO"))
 
-    @unittest.skipUnless(has_scenarios(), f"run_clustering.py writes a report that needs a {SCENARIO_COLUMN} column")
     def test_fixed_k_and_an_earlier_position_date(self):
         as_of = earlier_position_date()
         if as_of is None:
@@ -452,6 +462,33 @@ class CommandLineTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             model = json.loads((Path(folder) / "m.json").read_text(encoding="utf-8"))
         self.assertEqual((model["k"], model["k_selected_by"], model["as_of"]), (k, "--k", day))
+
+    @unittest.skipUnless(has_scenarios(), f"ml/data has no {SCENARIO_COLUMN} column to remove")
+    def test_data_without_scenarios_trains_the_same_model_and_reports_without_the_evaluation(self):
+        # Real data has no ground truth: drop the scenario columns from a copy of ml/data (#102).
+        with tempfile.TemporaryDirectory() as folder:
+            data = Path(folder) / "data"
+            shutil.copytree(ML_ROOT / "data", data)
+            profile_path = data / "meta" / "uko_profile.csv"
+            with profile_path.open(encoding="utf-8", newline="") as file:
+                table = list(csv.DictReader(file))
+            columns = [c for c in table[0] if c not in SCENARIO_COLUMNS]
+            with profile_path.open("w", encoding="utf-8", newline="") as file:
+                writer = csv.DictWriter(file, fieldnames=columns, extrasaction="ignore")
+                writer.writeheader()
+                writer.writerows(table)
+
+            result = self.run_script("--data-dir", str(data), *self.outputs(folder))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            model = json.loads((Path(folder) / "m.json").read_text(encoding="utf-8"))
+            rows = read_assignments(Path(folder) / "a.csv")
+            report = (Path(folder) / "r.md").read_text(encoding="utf-8")
+        assert_close(self, json.loads(MODEL_PATH.read_text(encoding="utf-8")), model)
+        assert_assignments_close(self, read_assignments(ASSIGNMENTS_PATH), rows)
+        self.assertNotIn("Evaluasi terhadap skenario", report)
+        self.assertIn(NO_SCENARIO_TEXT, report)
+        for section in ("## Metode", "## Pemilihan jumlah klaster", "## Profil klaster", "Sebaran tipe kantor"):
+            self.assertIn(section, report)
 
     def test_invalid_arguments_fail_without_writing(self):
         profile, _, latest = dataset()
