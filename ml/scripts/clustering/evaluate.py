@@ -5,8 +5,17 @@ from __future__ import annotations
 import pandas as pd
 from sklearn.metrics import adjusted_rand_score, normalized_mutual_info_score
 
-from .config import EXPECTED_ANOMALIES
+from .config import EXPECTED_ANOMALIES, SCENARIO_COLUMN
 from .model import ClusterModel
+
+
+def scenario_labels(profile: pd.DataFrame) -> pd.Series | None:
+    """The SKENARIO ground truth of the offices, or None when the column is missing or every cell is blank
+    (real data has none): a blank column counts the same as no column."""
+    if SCENARIO_COLUMN not in profile.columns:
+        return None
+    labels = profile[SCENARIO_COLUMN].astype("string").str.strip().replace("", pd.NA)
+    return None if labels.isna().all() else profile[SCENARIO_COLUMN]
 
 
 def agreement(scenario: pd.Series, cluster_id: pd.Series) -> dict[str, float]:

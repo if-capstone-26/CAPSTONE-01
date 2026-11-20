@@ -128,8 +128,8 @@ def office_type_table(rows: pd.DataFrame) -> pd.DataFrame:
 
 
 NO_SCENARIO_TEXT = (
-    f"Data tidak memiliki kolom `{SCENARIO_COLUMN}` (ground truth skenario) di `meta/uko_profile.csv`, sehingga "
-    "evaluasi terhadap skenario tidak dibuat."
+    f"Data tidak memiliki kolom `{SCENARIO_COLUMN}` (ground truth skenario) di `meta/uko_profile.csv`, atau "
+    "kolomnya kosong, sehingga evaluasi terhadap skenario tidak dibuat."
 )
 
 
@@ -163,7 +163,7 @@ def scenario_section(model: ClusterModel, rows: pd.DataFrame, scenario: pd.Serie
 
 
 def write_report(path: Path, model: ClusterModel, rows: pd.DataFrame, scenario: pd.Series | None = None) -> None:
-    """Writes the clustering report as Markdown. Without `scenario` (data with no SKENARIO ground truth) the
+    """Writes the clustering report as Markdown. Without `scenario` (data with no or a blank SKENARIO column) the
     scenario evaluation is replaced by one sentence saying so; every other section is the same."""
     chosen = next(row for row in model.k_selection if row["k"] == model.k)
 

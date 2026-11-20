@@ -6,7 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from clustering.config import SCENARIO_COLUMN
+from clustering.evaluate import scenario_labels
 from clustering.features import as_of_date, build_features, load_series
 from clustering.model import assignments, train
 from clustering.report import write_report
@@ -39,7 +39,7 @@ def main() -> int:
     model.save(args.model)
     args.assignments.parent.mkdir(parents=True, exist_ok=True)
     rows.to_csv(args.assignments, float_format="%.6f")
-    write_report(args.report, model, rows, profile.get(SCENARIO_COLUMN))  # SKENARIO: optional, evaluation only
+    write_report(args.report, model, rows, scenario_labels(profile))  # SKENARIO: optional, evaluation only
 
     print(f"Clustering {model.as_of}: {len(rows)} UKO, {len(model.clusters)} klaster")
     for cluster in model.clusters:

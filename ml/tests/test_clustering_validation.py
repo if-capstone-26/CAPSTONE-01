@@ -46,10 +46,11 @@ from clustering.config import (  # noqa: E402
     METRIC_CODES,
     MODEL_VERSION,
     NORMAL_LABEL,
+    SCENARIO_COLUMN,
     SCORE_CAP,
     urgency,
 )
-from clustering.evaluate import agreement, detection  # noqa: E402
+from clustering.evaluate import agreement, detection, scenario_labels  # noqa: E402
 from clustering.features import build_features, first_dates, latest_date, load_series  # noqa: E402
 from clustering.model import ClusterModel, assignments, severity_order, train  # noqa: E402
 from clustering.report import NO_SCENARIO_TEXT, write_report  # noqa: E402
@@ -59,7 +60,6 @@ MODEL_PATH = ML_ROOT / "models" / "anomaly_clustering.json"
 ASSIGNMENTS_PATH = ML_ROOT / "reports" / "clustering_assignments.csv"
 REPORT_PATH = ML_ROOT / "reports" / "clustering_evaluation.md"
 RUN_SCRIPT = ML_ROOT / "scripts" / "run_clustering.py"
-SCENARIO_COLUMN = "SKENARIO"
 SCENARIO_COLUMNS = (SCENARIO_COLUMN, "DESKRIPSI_SKENARIO")  # ground truth written by the data generator
 
 # Floats are compared with this tolerance: K-Means inertia differs in the last digits between machines.
@@ -106,7 +106,7 @@ def dataset() -> tuple[pd.DataFrame, dict[str, pd.DataFrame], pd.Timestamp]:
 
 
 def has_scenarios() -> bool:
-    return SCENARIO_COLUMN in dataset()[0].columns
+    return scenario_labels(dataset()[0]) is not None
 
 
 def earlier_position_date(days: int = 30) -> pd.Timestamp | None:
@@ -191,7 +191,7 @@ class CommittedArtifactsTest(TrainedModel):
     def test_committed_report_matches_retraining(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "report.md"
-            write_report(path, self.model, self.rows, self.profile.get(SCENARIO_COLUMN))
+            write_report(path, self.model, self.rows, scenario_labels(self.profile))
             self.assertEqual(path.read_text(encoding="utf-8"), REPORT_PATH.read_text(encoding="utf-8"))
 
     def test_committed_model_alone_reproduces_the_committed_assignment(self):
@@ -463,16 +463,16 @@ class CommandLineTest(unittest.TestCase):
             model = json.loads((Path(folder) / "m.json").read_text(encoding="utf-8"))
         self.assertEqual((model["k"], model["k_selected_by"], model["as_of"]), (k, "--k", day))
 
-    @unittest.skipUnless(has_scenarios(), f"ml/data has no {SCENARIO_COLUMN} column to remove")
-    def test_data_without_scenarios_trains_the_same_model_and_reports_without_the_evaluation(self):
-        # Real data has no ground truth: drop the scenario columns from a copy of ml/data (#102).
+    def assert_trains_without_scenario_evaluation(self, edit_profile) -> None:
+        """Runs the CLI on a copy of ml/data whose uko_profile.csv rows and columns went through `edit_profile`,
+        and checks it gives the committed model and assignments and a report without the scenario evaluation."""
         with tempfile.TemporaryDirectory() as folder:
             data = Path(folder) / "data"
             shutil.copytree(ML_ROOT / "data", data)
             profile_path = data / "meta" / "uko_profile.csv"
             with profile_path.open(encoding="utf-8", newline="") as file:
                 table = list(csv.DictReader(file))
-            columns = [c for c in table[0] if c not in SCENARIO_COLUMNS]
+            columns, table = edit_profile(list(table[0]), table)
             with profile_path.open("w", encoding="utf-8", newline="") as file:
                 writer = csv.DictWriter(file, fieldnames=columns, extrasaction="ignore")
                 writer.writeheader()
@@ -489,6 +489,22 @@ class CommandLineTest(unittest.TestCase):
         self.assertIn(NO_SCENARIO_TEXT, report)
         for section in ("## Metode", "## Pemilihan jumlah klaster", "## Profil klaster", "Sebaran tipe kantor"):
             self.assertIn(section, report)
+
+    @unittest.skipUnless(has_scenarios(), f"ml/data has no {SCENARIO_COLUMN} column to remove")
+    def test_data_without_scenarios_trains_the_same_model_and_reports_without_the_evaluation(self):
+        # Real data has no ground truth: drop the scenario columns from a copy of ml/data (#102).
+        self.assert_trains_without_scenario_evaluation(
+            lambda columns, table: ([c for c in columns if c not in SCENARIO_COLUMNS], table)
+        )
+
+    @unittest.skipUnless(has_scenarios(), f"ml/data has no {SCENARIO_COLUMN} column to blank")
+    def test_blank_scenario_column_counts_as_no_column(self):
+        # The columns are there but every cell is empty (or whitespace), as in an exported template (#102).
+        def blank(columns, table):
+            return columns, [{**row, **{c: " " if i % 2 else "" for c in SCENARIO_COLUMNS}}
+                             for i, row in enumerate(table)]
+
+        self.assert_trains_without_scenario_evaluation(blank)
 
     def test_invalid_arguments_fail_without_writing(self):
         profile, _, latest = dataset()
