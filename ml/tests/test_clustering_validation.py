@@ -269,10 +269,16 @@ class ModelRulesTest(TrainedModel):
             index=nearest_id.index,
         )
         self.assertEqual(self.assigned[~moved].tolist(), nearest_id[~moved].tolist())
+        # A critical metric can only be named when some cluster names it: on another dataset a rare anomaly may
+        # have no cluster, and such an office falls back to the nearest anomaly cluster (see test_clustering.py).
+        named = {code for c in self.model.clusters for code in c.anomalies}
         for office in self.assigned.index:
             cluster = self.by_id[self.assigned[office]]
+            if moved[office]:
+                self.assertEqual(cluster.id, self.model.critical_cluster(self.scores.loc[office]), office)
             if critical[office]:
                 self.assertNotEqual(cluster.id, 0, office)
+            if set(critical[office]) & named:
                 self.assertTrue(set(critical[office]) & set(cluster.anomalies),
                                 f"{office}: {cluster.label} names none of {critical[office]}")
         own = [min(np.linalg.norm(self.scores.loc[o].to_numpy() - np.array([c[m] for m in self.model.metrics]))

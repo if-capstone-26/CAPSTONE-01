@@ -31,7 +31,9 @@ from clustering.features import (  # noqa: E402
     ratio,
 )
 from clustering.model import (  # noqa: E402
+    NORMAL_ID,
     ClusterModel,
+    ClusterProfile,
     assignments,
     build_clusters,
     cluster_label,
@@ -130,6 +132,49 @@ class LabelTest(unittest.TestCase):
         clusters = build_clusters(group_centers(centers))
         self.assertEqual(clusters[0].label, NORMAL_LABEL)
         self.assertEqual(list(clusters[0].centers[0].values()), [0.0] * len(METRIC_CODES))
+
+
+def hand_made_model(centres: dict[str, dict[str, float]]) -> ClusterModel:
+    """Model with a Normal cluster plus one anomaly cluster per label; every reference is median 0, scale 1, so an
+    office's score is its feature value (negated for metrics where higher is better)."""
+    def profile(cluster_id: int, label: str, centre: dict[str, float]) -> ClusterProfile:
+        full = {code: centre.get(code, 0.0) for code in METRIC_CODES}
+        anomalies = [code for code, score in centre.items() if score > 0]
+        return ClusterProfile(cluster_id, label, urgency(max(full.values())), 1, anomalies, [full], full, {})
+
+    clusters = [profile(NORMAL_ID, NORMAL_LABEL, {})]
+    clusters += [profile(i, label, centre) for i, (label, centre) in enumerate(centres.items(), start=1)]
+    return ClusterModel("test", "2026-01-31", len(clusters), "--k", list(METRIC_CODES),
+                        {code: {"median": 0.0, "scale": 1.0} for code in METRIC_CODES}, clusters, [])
+
+
+class CriticalClusterTest(unittest.TestCase):
+    """Fallback of `critical_cluster` (#101) on a model with no cluster for Kredit, which ml/data never produces."""
+
+    def setUp(self):
+        self.model = hand_made_model({"CoF tinggi": {"cof": 1.5}, "DPK turun": {"dpk": 5.0}})
+        # Scores of three offices; DPK and Kredit are features where higher is better, so they are negated.
+        self.features = frame(kredit=[-2.5, -4.0, 0.0], dpk=[0.0, -2.0, 0.0])
+
+    def test_offices_nearest_to_normal_are_the_ones_moved(self):
+        centres, ids = self.model.center_table()
+        scores = self.model.scores(self.features).to_numpy()
+        nearest = ids[np.linalg.norm(scores[:, None, :] - centres[None, :, :], axis=2).argmin(axis=1)]
+        self.assertEqual(nearest.tolist(), [NORMAL_ID] * 3)
+
+    def test_critical_metric_without_a_cluster_goes_to_the_nearest_anomaly_cluster(self):
+        scores = self.model.scores(self.features)
+        self.assertEqual(self.model.critical_cluster(scores.loc[0]), 1)  # CoF tinggi is nearer than DPK turun
+        self.assertEqual(self.model.predict(self.features).tolist()[0], 1)
+
+    def test_next_critical_metric_with_a_cluster_wins_over_the_nearest(self):
+        scores = self.model.scores(self.features)
+        self.assertEqual(self.model.critical_cluster(scores.loc[1]), 2)  # Kredit unnamed, then DPK -> DPK turun
+        self.assertEqual(self.model.predict(self.features).tolist(), [1, 2, NORMAL_ID])
+
+    def test_model_without_anomaly_clusters_keeps_everyone_in_normal(self):
+        model = hand_made_model({})
+        self.assertEqual(model.predict(self.features).tolist(), [NORMAL_ID] * 3)
 
 
 class DatasetTest(unittest.TestCase):
