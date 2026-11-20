@@ -36,6 +36,7 @@ except ImportError:
     raise unittest.SkipTest("Clustering tests need ml/requirements-clustering.txt")
 
 from clustering.config import (  # noqa: E402
+    ANOMALY_CRITICAL,
     ANOMALY_WARNING,
     EXPECTED_ANOMALIES,
     K_RANGE,
@@ -64,7 +65,7 @@ REL_TOL = 1e-6
 ABS_TOL = 1e-6
 
 # Quality gates: baselines for the synthetic ml/data only (its SKENARIO column is planted by the generator), a
-# margin below the values in reports/clustering_evaluation.md (ARI 0.319, NMI 0.449), so a change that makes the
+# margin below the values in reports/clustering_evaluation.md (ARI 0.338, NMI 0.478), so a change that makes the
 # clustering clearly worse fails CI. They say nothing about real data; measure new ones for another dataset.
 # The dataset the gates were measured on (position date, number of UKO). On any other dataset the gated tests
 # skip and say so, since a baseline from one dataset is no target for another.
@@ -78,7 +79,7 @@ MIN_DETECTION_BY_CLUSTER = {
     "sehat": 0.75,  # report: 81%
     "dana_mahal": 0.75,  # 85%
     "dpk_menurun": 0.50,  # 58%
-    "kredit_memburuk": 0.60,  # 70%
+    "kredit_memburuk": 0.60,  # 80%
     "tidak_efisien": 0.90,  # 100%
 }
 MIN_DETECTION_BY_SCORE = {
@@ -258,11 +259,35 @@ class ModelRulesTest(TrainedModel):
             self.assertTrue(np.isfinite(reference["median"]), code)
             self.assertGreater(reference["scale"], 0, code)
 
-    def test_each_office_sits_at_its_nearest_centre(self):
+    def test_each_office_sits_at_its_nearest_centre_unless_it_names_none_of_its_critical_metrics(self):
         centres, ids = self.model.center_table()
         distance = np.linalg.norm(self.scores.to_numpy()[:, None, :] - centres[None, :, :], axis=2)
-        np.testing.assert_allclose(self.rows["distance"].to_numpy(), distance.min(axis=1))
-        self.assertEqual(self.assigned.tolist(), ids[distance.argmin(axis=1)].tolist())
+        nearest_id = pd.Series(ids[distance.argmin(axis=1)], index=self.scores.index)
+        critical = {o: flagged_metrics(self.scores.loc[o], ANOMALY_CRITICAL) for o in self.scores.index}
+        moved = pd.Series(
+            [bool(critical[o]) and not set(critical[o]) & set(self.by_id[i].anomalies) for o, i in nearest_id.items()],
+            index=nearest_id.index,
+        )
+        self.assertEqual(self.assigned[~moved].tolist(), nearest_id[~moved].tolist())
+        # A critical metric can only be named when some cluster names it: on another dataset a rare anomaly may
+        # have no cluster, and such an office falls back to the nearest anomaly cluster (see test_clustering.py).
+        named = {code for c in self.model.clusters for code in c.anomalies}
+        for office in self.assigned.index:
+            cluster = self.by_id[self.assigned[office]]
+            if moved[office]:
+                self.assertEqual(cluster.id, self.model.critical_cluster(self.scores.loc[office]), office)
+            if critical[office]:
+                self.assertNotEqual(cluster.id, 0, office)
+            if set(critical[office]) & named:
+                self.assertTrue(set(critical[office]) & set(cluster.anomalies),
+                                f"{office}: {cluster.label} names none of {critical[office]}")
+        own = [min(np.linalg.norm(self.scores.loc[o].to_numpy() - np.array([c[m] for m in self.model.metrics]))
+                   for c in self.by_id[i].centers) for o, i in self.assigned.items()]
+        np.testing.assert_allclose(self.rows["distance"].to_numpy(), own)
+
+    def test_no_critical_office_stays_in_normal(self):
+        critical = self.rows["urgency"] == "critical"
+        self.assertFalse((critical & (self.assigned == 0)).any(), self.rows.index[critical & (self.assigned == 0)].tolist())
 
     def test_cluster_centroid_is_the_mean_score_of_its_members(self):
         for cluster in self.model.clusters:
@@ -340,18 +365,14 @@ class PlantedAnomalyTest(TrainedModel):
                 self.assertTrue((scores.max(axis=1).map(urgency) == "critical").all())
 
     def test_a_worst_case_metric_moves_healthy_offices_to_a_cluster_naming_it(self):
-        # Kredit is left out: see the finding below.
-        for code in ("cir", "coc", "cof", "bopo", "ckpn", "dpk"):
+        for code in METRIC_CODES:
             with self.subTest(metric=code):
                 moved = self.planted(code).map(lambda i: code in self.by_id[i].anomalies)
                 self.assertTrue(moved.all(), f"{(~moved).sum()} of {len(moved)} offices stay elsewhere")
 
-    # SECURITY FINDING (model quality): no cluster names "Kredit turun" alone, so a healthy office whose loans
-    # fall to zero (Kredit score 6, urgency critical) stays in "Normal": 41 of 44 offices in ml/data.
-    # Its own `urgency` / `anomalies` columns do show it; the cluster label does not.
-    # Repro: set features["kredit"] = -inf for a Normal lending office and call model.predict.
-    # Remove expectedFailure once the clustering puts such an office in a cluster that names kredit.
-    @unittest.expectedFailure
+    # Finding #101: no cluster names "Kredit turun" alone, so nearest-centre alone left a healthy office whose
+    # loans fall to zero (Kredit score 6, critical) in "Normal" (41 of 44 offices in ml/data). `predict` now
+    # moves a critical office out of Normal to the nearest cluster naming its worst critical metric.
     def test_finding_loans_falling_to_zero_leave_the_normal_cluster(self):
         moved = self.planted("kredit").map(lambda i: "kredit" in self.by_id[i].anomalies)
         self.assertTrue(moved.all(), f"{(~moved).sum()} of {len(moved)} offices stay in a cluster without kredit")
