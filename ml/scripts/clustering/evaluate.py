@@ -5,12 +5,24 @@ from __future__ import annotations
 import pandas as pd
 from sklearn.metrics import adjusted_rand_score, normalized_mutual_info_score
 
-from .config import EXPECTED_ANOMALIES
+from .config import EXPECTED_ANOMALIES, SCENARIO_COLUMN
 from .model import ClusterModel
 
 
+def scenario_labels(profile: pd.DataFrame) -> pd.Series | None:
+    """The SKENARIO ground truth of the offices that have one (blank cells dropped), or None when the column is
+    missing or every cell is blank (real data has none): a blank column counts the same as no column."""
+    if SCENARIO_COLUMN not in profile.columns:
+        return None
+    labels = profile[SCENARIO_COLUMN].dropna().astype(str).str.strip()
+    labels = labels[labels != ""]
+    return labels if len(labels) else None
+
+
 def agreement(scenario: pd.Series, cluster_id: pd.Series) -> dict[str, float]:
-    """Adjusted Rand index and normalised mutual information between scenarios and clusters."""
+    """Adjusted Rand index and normalised mutual information between scenarios and clusters, over the offices
+    that have a scenario."""
+    cluster_id = cluster_id.reindex(scenario.index)
     return {
         "ari": float(adjusted_rand_score(scenario, cluster_id)),
         "nmi": float(normalized_mutual_info_score(scenario, cluster_id)),
@@ -18,7 +30,8 @@ def agreement(scenario: pd.Series, cluster_id: pd.Series) -> dict[str, float]:
 
 
 def crosstab(scenario: pd.Series, cluster_id: pd.Series) -> pd.DataFrame:
-    """Offices per scenario (rows) and cluster (columns)."""
+    """Offices per scenario (rows) and cluster (columns), over the offices that have a scenario."""
+    cluster_id = cluster_id.reindex(scenario.index)
     return pd.crosstab(scenario.rename("Skenario"), cluster_id.rename("Klaster"))
 
 
