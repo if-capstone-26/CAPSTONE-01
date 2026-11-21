@@ -214,7 +214,11 @@ def write_report(path: Path, model: ClusterModel, rows: pd.DataFrame, scenario: 
         )
         + " Pusat yang semua skornya < 1 digabung menjadi satu klaster \"Normal\" (id 0); pusat lain menjadi "
         "klaster anomali, diurutkan dari yang paling ringan ke yang paling berat. Penempatan UKO selalu lewat "
-        "pusat terdekat, sehingga jumlah anggota di model JSON sama dengan CSV.",
+        "`predict`, sehingga jumlah anggota di model JSON sama dengan CSV: pusat terdekat, kecuali klaster itu "
+        "tidak menyebut satu pun metrik critical (skor ≥ 2) UKO tersebut (Normal tidak menyebut apa pun). UKO "
+        "seperti itu dipindah ke klaster anomali terdekat yang menyebut metrik critical terparahnya (lalu "
+        "berikutnya), atau ke klaster anomali terdekat bila tidak ada, sehingga UKO critical tidak pernah "
+        "berlabel Normal walau anomalinya terlalu jarang untuk punya klaster sendiri (#101).",
         "4. **Label (rules).** Klaster anomali dinamai dari maksimal 3 metrik dengan skor pusat ≥ 1 "
         "(mis. \"CIR tinggi, BOPO tinggi\"). Urgensi klaster = level skor pusat tertingginya.",
         "",

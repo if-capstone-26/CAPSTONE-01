@@ -194,7 +194,13 @@ The approach is hybrid rules + K-Means:
 4. **Labels (rules):** centres with every score < 1 are merged into one "Normal" cluster (id 0); the other
    centres become anomaly clusters, mildest first, named after up to 3 metrics whose centre score is ≥ 1
    (e.g. "CIR tinggi, BOPO tinggi"); their urgency is the level of the highest centre score. Every assignment
-   comes from nearest-centre prediction, so the sizes in the JSON match the CSV.
+   comes from `predict`, so the sizes in the JSON match the CSV.
+5. **Assignment (`predict`):** the nearest centre, unless that cluster names none of the office's critical
+   metrics (score ≥ 2; Normal names none). Then the office goes to the nearest anomaly cluster naming its worst
+   critical metric (then the next), or to the nearest anomaly cluster if none does. K-Means only forms clusters
+   for anomaly patterns common enough in the training data, so without this rule an office with one extreme
+   but rare anomaly (e.g. loans falling to zero) would be labelled "Normal" (#101). A critical office is never
+   in Normal; `distance` in the CSV is to the centre of the cluster the office is in.
 
 The model JSON keeps the median / scale per metric and the K-Means centres of each cluster, so
 `ClusterModel.load(...).predict(features)`
@@ -285,7 +291,8 @@ The CI job `ML unit tests (EWS thresholds)` runs the whole `ml/tests` suite on e
 reproduce the committed `models/anomaly_clustering.json`, `reports/clustering_assignments.csv` and
 `reports/clustering_evaluation.md` (floats within 1e-6), so re-run `scripts/run_clustering.py` and commit its
 outputs whenever the clustering code or the data change. It also checks the model rules (k choice, one Normal
-cluster, labels and urgency from the centres, nearest-centre assignment), stability (same result twice, ≥ 95%
+cluster, labels and urgency from the centres, nearest-centre assignment with the critical-metric rule, no
+critical office in Normal), stability (same result twice, ≥ 95%
 of the offices keep their main anomaly when the input order is shuffled), planted worst-case metrics moving a
 healthy office to a matching cluster, quality gates against the scenarios (`MIN_ARI`, `MIN_NMI`,
 `MIN_DETECTION_*`, a margin below the report) and the CLI end to end. A deliberate drop in quality means
