@@ -133,16 +133,30 @@ NO_SCENARIO_TEXT = (
 )
 
 
+def partial_text(labelled: int, offices: int) -> str:
+    return (
+        f"Hanya {labelled} dari {offices} UKO yang memiliki `{SCENARIO_COLUMN}`; evaluasi di bawah memakai UKO "
+        "tersebut."
+    )
+
+
+def partial_scenario_lines(labelled: int, offices: int) -> list[str]:
+    """A note when only some offices have a scenario; nothing when all have one."""
+    return [partial_text(labelled, offices), ""] if labelled < offices else []
+
+
 def scenario_section(model: ClusterModel, rows: pd.DataFrame, scenario: pd.Series) -> list[str]:
-    """Report lines comparing the clusters with the ground-truth scenarios."""
-    scores = agreement(scenario.reindex(rows.index), rows["cluster_id"])
+    """Report lines comparing the clusters with the ground-truth scenarios (`scenario` holds only the offices that
+    have one, see `evaluate.scenario_labels`)."""
+    scores = agreement(scenario, rows["cluster_id"])
     detected = detection(model, scenario, rows)
     for column in ("Terdeteksi lewat klaster", "Terdeteksi lewat skor UKO"):
         detected[column] = detected[column].map(lambda v: percent(v, 0))
-    table = crosstab(scenario.reindex(rows.index), rows["cluster_id"]).reset_index()
+    table = crosstab(scenario, rows["cluster_id"]).reset_index()
     return [
         "## Evaluasi terhadap skenario",
         "",
+        *partial_scenario_lines(len(scenario), len(rows)),
         f"Adjusted Rand index **{number(scores['ari'], 3)}**, NMI **{number(scores['nmi'], 3)}**. Nilai ini wajar "
         "di bawah 1: skenario `pemulihan` sudah pulih di akhir data (fitur hanya melihat kondisi terkini), "
         "`korporat_volatil` adalah volatilitas harian yang tidak diukur oleh fitur level, `tumbuh_agresif` saat ini "

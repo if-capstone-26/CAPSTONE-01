@@ -53,7 +53,7 @@ from clustering.config import (  # noqa: E402
 from clustering.evaluate import agreement, detection, scenario_labels  # noqa: E402
 from clustering.features import build_features, first_dates, latest_date, load_series  # noqa: E402
 from clustering.model import ClusterModel, assignments, severity_order, train  # noqa: E402
-from clustering.report import NO_SCENARIO_TEXT, write_report  # noqa: E402
+from clustering.report import NO_SCENARIO_TEXT, partial_text, write_report  # noqa: E402
 from clustering.scoring import flagged_metrics  # noqa: E402
 
 MODEL_PATH = ML_ROOT / "models" / "anomaly_clustering.json"
@@ -382,7 +382,7 @@ class ScenarioQualityTest(TrainedModel):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.scenario = cls.profile[SCENARIO_COLUMN]
+        cls.scenario = scenario_labels(cls.profile)
         cls.scenarios = sorted(cls.scenario.dropna().unique())
 
     def skip_unless_baseline_dataset(self):
@@ -463,9 +463,9 @@ class CommandLineTest(unittest.TestCase):
             model = json.loads((Path(folder) / "m.json").read_text(encoding="utf-8"))
         self.assertEqual((model["k"], model["k_selected_by"], model["as_of"]), (k, "--k", day))
 
-    def assert_trains_without_scenario_evaluation(self, edit_profile) -> None:
+    def run_on_edited_profile(self, edit_profile) -> str:
         """Runs the CLI on a copy of ml/data whose uko_profile.csv rows and columns went through `edit_profile`,
-        and checks it gives the committed model and assignments and a report without the scenario evaluation."""
+        checks it gives the committed model and assignments (scenarios are never an input), returns the report."""
         with tempfile.TemporaryDirectory() as folder:
             data = Path(folder) / "data"
             shutil.copytree(ML_ROOT / "data", data)
@@ -485,10 +485,14 @@ class CommandLineTest(unittest.TestCase):
             report = (Path(folder) / "r.md").read_text(encoding="utf-8")
         assert_close(self, json.loads(MODEL_PATH.read_text(encoding="utf-8")), model)
         assert_assignments_close(self, read_assignments(ASSIGNMENTS_PATH), rows)
-        self.assertNotIn("Evaluasi terhadap skenario", report)
-        self.assertIn(NO_SCENARIO_TEXT, report)
         for section in ("## Metode", "## Pemilihan jumlah klaster", "## Profil klaster", "Sebaran tipe kantor"):
             self.assertIn(section, report)
+        return report
+
+    def assert_trains_without_scenario_evaluation(self, edit_profile) -> None:
+        report = self.run_on_edited_profile(edit_profile)
+        self.assertNotIn("Evaluasi terhadap skenario", report)
+        self.assertIn(NO_SCENARIO_TEXT, report)
 
     @unittest.skipUnless(has_scenarios(), f"ml/data has no {SCENARIO_COLUMN} column to remove")
     def test_data_without_scenarios_trains_the_same_model_and_reports_without_the_evaluation(self):
@@ -505,6 +509,19 @@ class CommandLineTest(unittest.TestCase):
                              for i, row in enumerate(table)]
 
         self.assert_trains_without_scenario_evaluation(blank)
+
+    @unittest.skipUnless(has_scenarios(), f"ml/data has no {SCENARIO_COLUMN} column to blank")
+    def test_partly_blank_scenario_column_evaluates_only_the_offices_that_have_one(self):
+        # Every third office loses its scenario: the evaluation covers the others only (#102).
+        def blank_some(columns, table):
+            return columns, [{**row, **({c: "" for c in SCENARIO_COLUMNS} if i % 3 == 0 else {})}
+                             for i, row in enumerate(table)]
+
+        offices = len(dataset()[0])
+        report = self.run_on_edited_profile(blank_some)
+        self.assertIn("## Evaluasi terhadap skenario", report)
+        self.assertIn(partial_text(offices - len(range(0, offices, 3)), offices), report)
+        self.assertNotIn(NO_SCENARIO_TEXT, report)
 
     def test_invalid_arguments_fail_without_writing(self):
         profile, _, latest = dataset()
