@@ -1,131 +1,131 @@
-Kode uker,NAMA_UKER,TIPE KANTOR,NAMA AREA,Region Lengkap,SKENARIO,DESKRIPSI_SKENARIO,TANGGAL_BUKA
-1001,KC Medan 1 1,CABANG,Area Medan 1,Region 1 (Sumatera Utara),dpk_menurun,Tabungan & giro retail terus tergerus,2025-01-01
-1002,KCP Medan 1 1 Sub 1,KCP,Area Medan 1,Region 1 (Sumatera Utara),dpk_menurun,Tabungan & giro retail terus tergerus,2025-01-01
-1003,KCP Medan 1 1 Sub 2,KCP,Area Medan 1,Region 1 (Sumatera Utara),tidak_efisien,Biaya operasional tinggi (CIR & BOPO tinggi),2025-01-01
-1004,UNIT Medan 1 1 1,UNIT,Area Medan 1,Region 1 (Sumatera Utara),sehat,Kinerja sehat dan stabil,2025-01-01
-1005,UNIT Medan 1 1 2,UNIT,Area Medan 1,Region 1 (Sumatera Utara),dpk_menurun,Tabungan & giro retail terus tergerus,2025-01-01
-1006,UNIT Medan 1 1 3,UNIT,Area Medan 1,Region 1 (Sumatera Utara),sehat,Kinerja sehat dan stabil,2025-01-01
-1007,KK Medan 1 1 Kas 1,KANTOR KAS,Area Medan 1,Region 1 (Sumatera Utara),dpk_menurun,Tabungan & giro retail terus tergerus,2025-01-01
-1008,KK Medan 1 1 Kas 2,KANTOR KAS,Area Medan 1,Region 1 (Sumatera Utara),tidak_efisien,Biaya operasional tinggi (CIR & BOPO tinggi),2025-01-01
-1009,KC Medan 1 2,CABANG,Area Medan 1,Region 1 (Sumatera Utara),sehat,Kinerja sehat dan stabil,2025-01-01
-1010,KCP Medan 1 2 Sub 1,KCP,Area Medan 1,Region 1 (Sumatera Utara),tumbuh_agresif,"Ekspansi kredit & DPK cepat, kualitas kredit mulai tertekan",2025-01-01
-1011,KCP Medan 1 2 Sub 2,KCP,Area Medan 1,Region 1 (Sumatera Utara),kredit_memburuk,"Kol-2 & NPL naik tajam, CKPN membengkak",2025-01-01
-1012,UNIT Medan 1 2 1,UNIT,Area Medan 1,Region 1 (Sumatera Utara),sehat,Kinerja sehat dan stabil,2025-01-01
-1013,UNIT Medan 1 2 2,UNIT,Area Medan 1,Region 1 (Sumatera Utara),sehat,Kinerja sehat dan stabil,2025-01-01
-1014,UNIT Medan 1 2 3,UNIT,Area Medan 1,Region 1 (Sumatera Utara),dpk_menurun,Tabungan & giro retail terus tergerus,2025-04-14
-1015,KK Medan 1 2 Kas 1,KANTOR KAS,Area Medan 1,Region 1 (Sumatera Utara),sehat,Kinerja sehat dan stabil,2025-01-01
-1016,KK Medan 1 2 Kas 2,KANTOR KAS,Area Medan 1,Region 1 (Sumatera Utara),sehat,Kinerja sehat dan stabil,2025-01-01
-1017,KC Medan 2 1,CABANG,Area Medan 2,Region 1 (Sumatera Utara),dpk_menurun,Tabungan & giro retail terus tergerus,2025-01-01
-1018,KCP Medan 2 1 Sub 1,KCP,Area Medan 2,Region 1 (Sumatera Utara),sehat,Kinerja sehat dan stabil,2025-01-01
-1019,KCP Medan 2 1 Sub 2,KCP,Area Medan 2,Region 1 (Sumatera Utara),korporat_volatil,"Dana korporasi sangat volatil, ada penarikan besar",2025-01-01
-1020,UNIT Medan 2 1 1,UNIT,Area Medan 2,Region 1 (Sumatera Utara),dana_mahal,Pendanaan bergantung deposito berbunga tinggi (COF tinggi),2025-01-01
-1021,UNIT Medan 2 1 2,UNIT,Area Medan 2,Region 1 (Sumatera Utara),sehat,Kinerja sehat dan stabil,2025-01-01
-1022,UNIT Medan 2 1 3,UNIT,Area Medan 2,Region 1 (Sumatera Utara),tumbuh_agresif,"Ekspansi kredit & DPK cepat, kualitas kredit mulai tertekan",2025-01-01
-1023,KK Medan 2 1 Kas 1,KANTOR KAS,Area Medan 2,Region 1 (Sumatera Utara),tidak_efisien,Biaya operasional tinggi (CIR & BOPO tinggi),2025-01-01
-1024,KK Medan 2 1 Kas 2,KANTOR KAS,Area Medan 2,Region 1 (Sumatera Utara),dpk_menurun,Tabungan & giro retail terus tergerus,2025-01-01
-1025,KC Medan 2 2,CABANG,Area Medan 2,Region 1 (Sumatera Utara),sehat,Kinerja sehat dan stabil,2025-01-01
-1026,KCP Medan 2 2 Sub 1,KCP,Area Medan 2,Region 1 (Sumatera Utara),kredit_memburuk,"Kol-2 & NPL naik tajam, CKPN membengkak",2025-01-01
-1027,KCP Medan 2 2 Sub 2,KCP,Area Medan 2,Region 1 (Sumatera Utara),sehat,Kinerja sehat dan stabil,2025-01-01
-1028,UNIT Medan 2 2 1,UNIT,Area Medan 2,Region 1 (Sumatera Utara),kredit_memburuk,"Kol-2 & NPL naik tajam, CKPN membengkak",2025-01-01
-1029,UNIT Medan 2 2 2,UNIT,Area Medan 2,Region 1 (Sumatera Utara),pemulihan,Kualitas kredit buruk yang berangsur pulih,2025-01-01
-1030,UNIT Medan 2 2 3,UNIT,Area Medan 2,Region 1 (Sumatera Utara),pemulihan,Kualitas kredit buruk yang berangsur pulih,2025-01-01
-1031,KK Medan 2 2 Kas 1,KANTOR KAS,Area Medan 2,Region 1 (Sumatera Utara),sehat,Kinerja sehat dan stabil,2025-01-01
-1032,KK Medan 2 2 Kas 2,KANTOR KAS,Area Medan 2,Region 1 (Sumatera Utara),dana_mahal,Pendanaan bergantung deposito berbunga tinggi (COF tinggi),2025-01-01
-1033,KC Deli 1,CABANG,Area Deli,Region 1 (Sumatera Utara),sehat,Kinerja sehat dan stabil,2025-01-01
-1034,KCP Deli 1 Sub 1,KCP,Area Deli,Region 1 (Sumatera Utara),pemulihan,Kualitas kredit buruk yang berangsur pulih,2025-01-01
-1035,KCP Deli 1 Sub 2,KCP,Area Deli,Region 1 (Sumatera Utara),korporat_volatil,"Dana korporasi sangat volatil, ada penarikan besar",2025-01-01
-1036,UNIT Deli 1 1,UNIT,Area Deli,Region 1 (Sumatera Utara),pemulihan,Kualitas kredit buruk yang berangsur pulih,2025-01-01
-1037,UNIT Deli 1 2,UNIT,Area Deli,Region 1 (Sumatera Utara),sehat,Kinerja sehat dan stabil,2025-01-01
-1038,UNIT Deli 1 3,UNIT,Area Deli,Region 1 (Sumatera Utara),dpk_menurun,Tabungan & giro retail terus tergerus,2025-01-01
-1039,KK Deli 1 Kas 1,KANTOR KAS,Area Deli,Region 1 (Sumatera Utara),tidak_efisien,Biaya operasional tinggi (CIR & BOPO tinggi),2025-01-01
-1040,KK Deli 1 Kas 2,KANTOR KAS,Area Deli,Region 1 (Sumatera Utara),sehat,Kinerja sehat dan stabil,2025-01-01
-1041,KC Deli 2,CABANG,Area Deli,Region 1 (Sumatera Utara),sehat,Kinerja sehat dan stabil,2025-01-01
-1042,KCP Deli 2 Sub 1,KCP,Area Deli,Region 1 (Sumatera Utara),tidak_efisien,Biaya operasional tinggi (CIR & BOPO tinggi),2025-01-01
-1043,KCP Deli 2 Sub 2,KCP,Area Deli,Region 1 (Sumatera Utara),pemulihan,Kualitas kredit buruk yang berangsur pulih,2025-01-01
-1044,UNIT Deli 2 1,UNIT,Area Deli,Region 1 (Sumatera Utara),sehat,Kinerja sehat dan stabil,2025-01-01
-1045,UNIT Deli 2 2,UNIT,Area Deli,Region 1 (Sumatera Utara),pemulihan,Kualitas kredit buruk yang berangsur pulih,2025-01-01
-1046,UNIT Deli 2 3,UNIT,Area Deli,Region 1 (Sumatera Utara),tidak_efisien,Biaya operasional tinggi (CIR & BOPO tinggi),2025-01-01
-1047,KK Deli 2 Kas 1,KANTOR KAS,Area Deli,Region 1 (Sumatera Utara),sehat,Kinerja sehat dan stabil,2025-01-01
-1048,KK Deli 2 Kas 2,KANTOR KAS,Area Deli,Region 1 (Sumatera Utara),sehat,Kinerja sehat dan stabil,2025-01-01
-1049,KC Pematangsiantar 1,CABANG,Area Pematangsiantar,Region 1 (Sumatera Utara),sehat,Kinerja sehat dan stabil,2025-01-01
-1050,KCP Pematangsiantar 1 Sub 1,KCP,Area Pematangsiantar,Region 1 (Sumatera Utara),kredit_memburuk,"Kol-2 & NPL naik tajam, CKPN membengkak",2025-01-01
-1051,KCP Pematangsiantar 1 Sub 2,KCP,Area Pematangsiantar,Region 1 (Sumatera Utara),kredit_memburuk,"Kol-2 & NPL naik tajam, CKPN membengkak",2025-01-01
-1052,UNIT Pematangsiantar 1 1,UNIT,Area Pematangsiantar,Region 1 (Sumatera Utara),sehat,Kinerja sehat dan stabil,2025-01-01
-1053,UNIT Pematangsiantar 1 2,UNIT,Area Pematangsiantar,Region 1 (Sumatera Utara),tumbuh_agresif,"Ekspansi kredit & DPK cepat, kualitas kredit mulai tertekan",2025-01-01
-1054,UNIT Pematangsiantar 1 3,UNIT,Area Pematangsiantar,Region 1 (Sumatera Utara),dpk_menurun,Tabungan & giro retail terus tergerus,2025-01-01
-1055,KK Pematangsiantar 1 Kas 1,KANTOR KAS,Area Pematangsiantar,Region 1 (Sumatera Utara),dpk_menurun,Tabungan & giro retail terus tergerus,2025-07-07
-1056,KK Pematangsiantar 1 Kas 2,KANTOR KAS,Area Pematangsiantar,Region 1 (Sumatera Utara),dana_mahal,Pendanaan bergantung deposito berbunga tinggi (COF tinggi),2025-01-01
-1057,KC Pematangsiantar 2,CABANG,Area Pematangsiantar,Region 1 (Sumatera Utara),dpk_menurun,Tabungan & giro retail terus tergerus,2025-01-01
-1058,KCP Pematangsiantar 2 Sub 1,KCP,Area Pematangsiantar,Region 1 (Sumatera Utara),pemulihan,Kualitas kredit buruk yang berangsur pulih,2025-01-01
-1059,KCP Pematangsiantar 2 Sub 2,KCP,Area Pematangsiantar,Region 1 (Sumatera Utara),tidak_efisien,Biaya operasional tinggi (CIR & BOPO tinggi),2025-01-01
-1060,UNIT Pematangsiantar 2 1,UNIT,Area Pematangsiantar,Region 1 (Sumatera Utara),pemulihan,Kualitas kredit buruk yang berangsur pulih,2025-01-01
-1061,UNIT Pematangsiantar 2 2,UNIT,Area Pematangsiantar,Region 1 (Sumatera Utara),dpk_menurun,Tabungan & giro retail terus tergerus,2025-01-01
-1062,UNIT Pematangsiantar 2 3,UNIT,Area Pematangsiantar,Region 1 (Sumatera Utara),dpk_menurun,Tabungan & giro retail terus tergerus,2025-01-01
-1063,KK Pematangsiantar 2 Kas 1,KANTOR KAS,Area Pematangsiantar,Region 1 (Sumatera Utara),dana_mahal,Pendanaan bergantung deposito berbunga tinggi (COF tinggi),2025-01-01
-1064,KK Pematangsiantar 2 Kas 2,KANTOR KAS,Area Pematangsiantar,Region 1 (Sumatera Utara),sehat,Kinerja sehat dan stabil,2025-01-01
-9001,Regional Office Region 1 (Sumatera Utara),REGIONAL OFFICE,-,Region 1 (Sumatera Utara),kredit_memburuk,"Kol-2 & NPL naik tajam, CKPN membengkak",2025-01-01
-1065,KC Palembang 1 1,CABANG,Area Palembang 1,Region 2 (Sumatera Selatan),kredit_memburuk,"Kol-2 & NPL naik tajam, CKPN membengkak",2025-01-01
-1066,KCP Palembang 1 1 Sub 1,KCP,Area Palembang 1,Region 2 (Sumatera Selatan),pemulihan,Kualitas kredit buruk yang berangsur pulih,2025-01-01
-1067,KCP Palembang 1 1 Sub 2,KCP,Area Palembang 1,Region 2 (Sumatera Selatan),sehat,Kinerja sehat dan stabil,2025-01-01
-1068,UNIT Palembang 1 1 1,UNIT,Area Palembang 1,Region 2 (Sumatera Selatan),sehat,Kinerja sehat dan stabil,2025-01-01
-1069,UNIT Palembang 1 1 2,UNIT,Area Palembang 1,Region 2 (Sumatera Selatan),sehat,Kinerja sehat dan stabil,2025-01-01
-1070,UNIT Palembang 1 1 3,UNIT,Area Palembang 1,Region 2 (Sumatera Selatan),sehat,Kinerja sehat dan stabil,2025-01-01
-1071,KK Palembang 1 1 Kas 1,KANTOR KAS,Area Palembang 1,Region 2 (Sumatera Selatan),sehat,Kinerja sehat dan stabil,2025-01-01
-1072,KK Palembang 1 1 Kas 2,KANTOR KAS,Area Palembang 1,Region 2 (Sumatera Selatan),sehat,Kinerja sehat dan stabil,2025-01-01
-1073,KC Palembang 1 2,CABANG,Area Palembang 1,Region 2 (Sumatera Selatan),sehat,Kinerja sehat dan stabil,2025-01-01
-1074,KCP Palembang 1 2 Sub 1,KCP,Area Palembang 1,Region 2 (Sumatera Selatan),pemulihan,Kualitas kredit buruk yang berangsur pulih,2025-01-01
-1075,KCP Palembang 1 2 Sub 2,KCP,Area Palembang 1,Region 2 (Sumatera Selatan),kredit_memburuk,"Kol-2 & NPL naik tajam, CKPN membengkak",2025-01-01
-1076,UNIT Palembang 1 2 1,UNIT,Area Palembang 1,Region 2 (Sumatera Selatan),dana_mahal,Pendanaan bergantung deposito berbunga tinggi (COF tinggi),2025-01-01
-1077,UNIT Palembang 1 2 2,UNIT,Area Palembang 1,Region 2 (Sumatera Selatan),pemulihan,Kualitas kredit buruk yang berangsur pulih,2025-01-01
-1078,UNIT Palembang 1 2 3,UNIT,Area Palembang 1,Region 2 (Sumatera Selatan),kredit_memburuk,"Kol-2 & NPL naik tajam, CKPN membengkak",2025-09-01
-1079,KK Palembang 1 2 Kas 1,KANTOR KAS,Area Palembang 1,Region 2 (Sumatera Selatan),tidak_efisien,Biaya operasional tinggi (CIR & BOPO tinggi),2025-01-01
-1080,KK Palembang 1 2 Kas 2,KANTOR KAS,Area Palembang 1,Region 2 (Sumatera Selatan),sehat,Kinerja sehat dan stabil,2025-01-01
-1081,KC Palembang 2 1,CABANG,Area Palembang 2,Region 2 (Sumatera Selatan),sehat,Kinerja sehat dan stabil,2025-01-01
-1082,KCP Palembang 2 1 Sub 1,KCP,Area Palembang 2,Region 2 (Sumatera Selatan),korporat_volatil,"Dana korporasi sangat volatil, ada penarikan besar",2025-01-01
-1083,KCP Palembang 2 1 Sub 2,KCP,Area Palembang 2,Region 2 (Sumatera Selatan),kredit_memburuk,"Kol-2 & NPL naik tajam, CKPN membengkak",2025-01-01
-1084,UNIT Palembang 2 1 1,UNIT,Area Palembang 2,Region 2 (Sumatera Selatan),sehat,Kinerja sehat dan stabil,2025-01-01
-1085,UNIT Palembang 2 1 2,UNIT,Area Palembang 2,Region 2 (Sumatera Selatan),tumbuh_agresif,"Ekspansi kredit & DPK cepat, kualitas kredit mulai tertekan",2025-01-01
-1086,UNIT Palembang 2 1 3,UNIT,Area Palembang 2,Region 2 (Sumatera Selatan),tumbuh_agresif,"Ekspansi kredit & DPK cepat, kualitas kredit mulai tertekan",2025-01-01
-1087,KK Palembang 2 1 Kas 1,KANTOR KAS,Area Palembang 2,Region 2 (Sumatera Selatan),sehat,Kinerja sehat dan stabil,2025-01-01
-1088,KK Palembang 2 1 Kas 2,KANTOR KAS,Area Palembang 2,Region 2 (Sumatera Selatan),dana_mahal,Pendanaan bergantung deposito berbunga tinggi (COF tinggi),2025-01-01
-1089,KC Palembang 2 2,CABANG,Area Palembang 2,Region 2 (Sumatera Selatan),pemulihan,Kualitas kredit buruk yang berangsur pulih,2025-01-01
-1090,KCP Palembang 2 2 Sub 1,KCP,Area Palembang 2,Region 2 (Sumatera Selatan),dana_mahal,Pendanaan bergantung deposito berbunga tinggi (COF tinggi),2025-01-01
-1091,KCP Palembang 2 2 Sub 2,KCP,Area Palembang 2,Region 2 (Sumatera Selatan),sehat,Kinerja sehat dan stabil,2025-01-01
-1092,UNIT Palembang 2 2 1,UNIT,Area Palembang 2,Region 2 (Sumatera Selatan),sehat,Kinerja sehat dan stabil,2025-01-01
-1093,UNIT Palembang 2 2 2,UNIT,Area Palembang 2,Region 2 (Sumatera Selatan),pemulihan,Kualitas kredit buruk yang berangsur pulih,2025-01-01
-1094,UNIT Palembang 2 2 3,UNIT,Area Palembang 2,Region 2 (Sumatera Selatan),tumbuh_agresif,"Ekspansi kredit & DPK cepat, kualitas kredit mulai tertekan",2025-01-01
-1095,KK Palembang 2 2 Kas 1,KANTOR KAS,Area Palembang 2,Region 2 (Sumatera Selatan),sehat,Kinerja sehat dan stabil,2025-01-01
-1096,KK Palembang 2 2 Kas 2,KANTOR KAS,Area Palembang 2,Region 2 (Sumatera Selatan),dana_mahal,Pendanaan bergantung deposito berbunga tinggi (COF tinggi),2025-01-01
-1097,KC Lampung 1,CABANG,Area Lampung,Region 2 (Sumatera Selatan),tidak_efisien,Biaya operasional tinggi (CIR & BOPO tinggi),2025-01-01
-1098,KCP Lampung 1 Sub 1,KCP,Area Lampung,Region 2 (Sumatera Selatan),dana_mahal,Pendanaan bergantung deposito berbunga tinggi (COF tinggi),2025-01-01
-1099,KCP Lampung 1 Sub 2,KCP,Area Lampung,Region 2 (Sumatera Selatan),sehat,Kinerja sehat dan stabil,2025-01-01
-1100,UNIT Lampung 1 1,UNIT,Area Lampung,Region 2 (Sumatera Selatan),tumbuh_agresif,"Ekspansi kredit & DPK cepat, kualitas kredit mulai tertekan",2025-01-01
-1101,UNIT Lampung 1 2,UNIT,Area Lampung,Region 2 (Sumatera Selatan),pemulihan,Kualitas kredit buruk yang berangsur pulih,2025-01-01
-1102,UNIT Lampung 1 3,UNIT,Area Lampung,Region 2 (Sumatera Selatan),sehat,Kinerja sehat dan stabil,2025-01-01
-1103,KK Lampung 1 Kas 1,KANTOR KAS,Area Lampung,Region 2 (Sumatera Selatan),tidak_efisien,Biaya operasional tinggi (CIR & BOPO tinggi),2025-01-01
-1104,KK Lampung 1 Kas 2,KANTOR KAS,Area Lampung,Region 2 (Sumatera Selatan),dpk_menurun,Tabungan & giro retail terus tergerus,2026-02-02
-1105,KC Lampung 2,CABANG,Area Lampung,Region 2 (Sumatera Selatan),dpk_menurun,Tabungan & giro retail terus tergerus,2025-01-01
-1106,KCP Lampung 2 Sub 1,KCP,Area Lampung,Region 2 (Sumatera Selatan),sehat,Kinerja sehat dan stabil,2025-01-01
-1107,KCP Lampung 2 Sub 2,KCP,Area Lampung,Region 2 (Sumatera Selatan),dpk_menurun,Tabungan & giro retail terus tergerus,2025-01-01
-1108,UNIT Lampung 2 1,UNIT,Area Lampung,Region 2 (Sumatera Selatan),dpk_menurun,Tabungan & giro retail terus tergerus,2025-01-01
-1109,UNIT Lampung 2 2,UNIT,Area Lampung,Region 2 (Sumatera Selatan),tidak_efisien,Biaya operasional tinggi (CIR & BOPO tinggi),2025-01-01
-1110,UNIT Lampung 2 3,UNIT,Area Lampung,Region 2 (Sumatera Selatan),sehat,Kinerja sehat dan stabil,2025-01-01
-1111,KK Lampung 2 Kas 1,KANTOR KAS,Area Lampung,Region 2 (Sumatera Selatan),tidak_efisien,Biaya operasional tinggi (CIR & BOPO tinggi),2025-01-01
-1112,KK Lampung 2 Kas 2,KANTOR KAS,Area Lampung,Region 2 (Sumatera Selatan),dana_mahal,Pendanaan bergantung deposito berbunga tinggi (COF tinggi),2025-01-01
-1113,KC Bengkulu 1,CABANG,Area Bengkulu,Region 2 (Sumatera Selatan),kredit_memburuk,"Kol-2 & NPL naik tajam, CKPN membengkak",2025-01-01
-1114,KCP Bengkulu 1 Sub 1,KCP,Area Bengkulu,Region 2 (Sumatera Selatan),sehat,Kinerja sehat dan stabil,2025-01-01
-1115,KCP Bengkulu 1 Sub 2,KCP,Area Bengkulu,Region 2 (Sumatera Selatan),korporat_volatil,"Dana korporasi sangat volatil, ada penarikan besar",2025-01-01
-1116,UNIT Bengkulu 1 1,UNIT,Area Bengkulu,Region 2 (Sumatera Selatan),dana_mahal,Pendanaan bergantung deposito berbunga tinggi (COF tinggi),2025-01-01
-1117,UNIT Bengkulu 1 2,UNIT,Area Bengkulu,Region 2 (Sumatera Selatan),tumbuh_agresif,"Ekspansi kredit & DPK cepat, kualitas kredit mulai tertekan",2025-01-01
-1118,UNIT Bengkulu 1 3,UNIT,Area Bengkulu,Region 2 (Sumatera Selatan),dana_mahal,Pendanaan bergantung deposito berbunga tinggi (COF tinggi),2025-01-01
-1119,KK Bengkulu 1 Kas 1,KANTOR KAS,Area Bengkulu,Region 2 (Sumatera Selatan),tidak_efisien,Biaya operasional tinggi (CIR & BOPO tinggi),2025-01-01
-1120,KK Bengkulu 1 Kas 2,KANTOR KAS,Area Bengkulu,Region 2 (Sumatera Selatan),sehat,Kinerja sehat dan stabil,2025-01-01
-1121,KC Bengkulu 2,CABANG,Area Bengkulu,Region 2 (Sumatera Selatan),pemulihan,Kualitas kredit buruk yang berangsur pulih,2025-01-01
-1122,KCP Bengkulu 2 Sub 1,KCP,Area Bengkulu,Region 2 (Sumatera Selatan),korporat_volatil,"Dana korporasi sangat volatil, ada penarikan besar",2025-01-01
-1123,KCP Bengkulu 2 Sub 2,KCP,Area Bengkulu,Region 2 (Sumatera Selatan),dpk_menurun,Tabungan & giro retail terus tergerus,2025-01-01
-1124,UNIT Bengkulu 2 1,UNIT,Area Bengkulu,Region 2 (Sumatera Selatan),dpk_menurun,Tabungan & giro retail terus tergerus,2025-01-01
-1125,UNIT Bengkulu 2 2,UNIT,Area Bengkulu,Region 2 (Sumatera Selatan),sehat,Kinerja sehat dan stabil,2025-01-01
-1126,UNIT Bengkulu 2 3,UNIT,Area Bengkulu,Region 2 (Sumatera Selatan),pemulihan,Kualitas kredit buruk yang berangsur pulih,2025-01-01
-1127,KK Bengkulu 2 Kas 1,KANTOR KAS,Area Bengkulu,Region 2 (Sumatera Selatan),dana_mahal,Pendanaan bergantung deposito berbunga tinggi (COF tinggi),2025-01-01
-1128,KK Bengkulu 2 Kas 2,KANTOR KAS,Area Bengkulu,Region 2 (Sumatera Selatan),tidak_efisien,Biaya operasional tinggi (CIR & BOPO tinggi),2025-01-01
-9002,Regional Office Region 2 (Sumatera Selatan),REGIONAL OFFICE,-,Region 2 (Sumatera Selatan),tumbuh_agresif,"Ekspansi kredit & DPK cepat, kualitas kredit mulai tertekan",2025-01-01
+Kode uker,NAMA_UKER,TIPE KANTOR,Kode Cabang,NAMA_CABANG,NAMA AREA,Region Lengkap,Status,SKENARIO,DESKRIPSI_SKENARIO,TANGGAL_BUKA
+1001,KC Medan 1 1,CABANG,1001,KC Medan 1 1,Area Medan 1,Region 1 (Sumatera Utara),Buka,dpk_menurun,Tabungan & giro retail terus tergerus,2025-01-01
+1002,KCP Medan 1 1 Sub 1,KCP,1001,KC Medan 1 1,Area Medan 1,Region 1 (Sumatera Utara),Buka,dpk_menurun,Tabungan & giro retail terus tergerus,2025-01-01
+1003,KCP Medan 1 1 Sub 2,KCP,1001,KC Medan 1 1,Area Medan 1,Region 1 (Sumatera Utara),Buka,tidak_efisien,Biaya operasional tinggi (CIR & BOPO tinggi),2025-01-01
+1004,UNIT Medan 1 1 1,UNIT,1001,KC Medan 1 1,Area Medan 1,Region 1 (Sumatera Utara),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1005,UNIT Medan 1 1 2,UNIT,1001,KC Medan 1 1,Area Medan 1,Region 1 (Sumatera Utara),Buka,dpk_menurun,Tabungan & giro retail terus tergerus,2025-01-01
+1006,UNIT Medan 1 1 3,UNIT,1001,KC Medan 1 1,Area Medan 1,Region 1 (Sumatera Utara),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1007,KK Medan 1 1 Kas 1,KANTOR KAS,1001,KC Medan 1 1,Area Medan 1,Region 1 (Sumatera Utara),Buka,dpk_menurun,Tabungan & giro retail terus tergerus,2025-01-01
+1008,KK Medan 1 1 Kas 2,KANTOR KAS,1001,KC Medan 1 1,Area Medan 1,Region 1 (Sumatera Utara),Buka,tidak_efisien,Biaya operasional tinggi (CIR & BOPO tinggi),2025-01-01
+1009,KC Medan 1 2,CABANG,1009,KC Medan 1 2,Area Medan 1,Region 1 (Sumatera Utara),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1010,KCP Medan 1 2 Sub 1,KCP,1009,KC Medan 1 2,Area Medan 1,Region 1 (Sumatera Utara),Buka,tumbuh_agresif,"Ekspansi kredit & DPK cepat, kualitas kredit mulai tertekan",2025-01-01
+1011,KCP Medan 1 2 Sub 2,KCP,1009,KC Medan 1 2,Area Medan 1,Region 1 (Sumatera Utara),Buka,kredit_memburuk,"Kol-2 & NPL naik tajam, CKPN membengkak",2025-01-01
+1012,UNIT Medan 1 2 1,UNIT,1009,KC Medan 1 2,Area Medan 1,Region 1 (Sumatera Utara),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1013,UNIT Medan 1 2 2,UNIT,1009,KC Medan 1 2,Area Medan 1,Region 1 (Sumatera Utara),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1014,UNIT Medan 1 2 3,UNIT,1009,KC Medan 1 2,Area Medan 1,Region 1 (Sumatera Utara),Buka,dpk_menurun,Tabungan & giro retail terus tergerus,2025-04-14
+1015,KK Medan 1 2 Kas 1,KANTOR KAS,1009,KC Medan 1 2,Area Medan 1,Region 1 (Sumatera Utara),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1016,KK Medan 1 2 Kas 2,KANTOR KAS,1009,KC Medan 1 2,Area Medan 1,Region 1 (Sumatera Utara),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1017,KC Medan 2 1,CABANG,1017,KC Medan 2 1,Area Medan 2,Region 1 (Sumatera Utara),Buka,dpk_menurun,Tabungan & giro retail terus tergerus,2025-01-01
+1018,KCP Medan 2 1 Sub 1,KCP,1017,KC Medan 2 1,Area Medan 2,Region 1 (Sumatera Utara),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1019,KCP Medan 2 1 Sub 2,KCP,1017,KC Medan 2 1,Area Medan 2,Region 1 (Sumatera Utara),Buka,korporat_volatil,"Dana korporasi sangat volatil, ada penarikan besar",2025-01-01
+1020,UNIT Medan 2 1 1,UNIT,1017,KC Medan 2 1,Area Medan 2,Region 1 (Sumatera Utara),Buka,dana_mahal,Pendanaan bergantung deposito berbunga tinggi (COF tinggi),2025-01-01
+1021,UNIT Medan 2 1 2,UNIT,1017,KC Medan 2 1,Area Medan 2,Region 1 (Sumatera Utara),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1022,UNIT Medan 2 1 3,UNIT,1017,KC Medan 2 1,Area Medan 2,Region 1 (Sumatera Utara),Buka,tumbuh_agresif,"Ekspansi kredit & DPK cepat, kualitas kredit mulai tertekan",2025-01-01
+1023,KK Medan 2 1 Kas 1,KANTOR KAS,1017,KC Medan 2 1,Area Medan 2,Region 1 (Sumatera Utara),Buka,tidak_efisien,Biaya operasional tinggi (CIR & BOPO tinggi),2025-01-01
+1024,KK Medan 2 1 Kas 2,KANTOR KAS,1017,KC Medan 2 1,Area Medan 2,Region 1 (Sumatera Utara),Buka,dpk_menurun,Tabungan & giro retail terus tergerus,2025-01-01
+1025,KC Medan 2 2,CABANG,1025,KC Medan 2 2,Area Medan 2,Region 1 (Sumatera Utara),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1026,KCP Medan 2 2 Sub 1,KCP,1025,KC Medan 2 2,Area Medan 2,Region 1 (Sumatera Utara),Buka,kredit_memburuk,"Kol-2 & NPL naik tajam, CKPN membengkak",2025-01-01
+1027,KCP Medan 2 2 Sub 2,KCP,1025,KC Medan 2 2,Area Medan 2,Region 1 (Sumatera Utara),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1028,UNIT Medan 2 2 1,UNIT,1025,KC Medan 2 2,Area Medan 2,Region 1 (Sumatera Utara),Buka,kredit_memburuk,"Kol-2 & NPL naik tajam, CKPN membengkak",2025-01-01
+1029,UNIT Medan 2 2 2,UNIT,1025,KC Medan 2 2,Area Medan 2,Region 1 (Sumatera Utara),Buka,pemulihan,Kualitas kredit buruk yang berangsur pulih,2025-01-01
+1030,UNIT Medan 2 2 3,UNIT,1025,KC Medan 2 2,Area Medan 2,Region 1 (Sumatera Utara),Buka,pemulihan,Kualitas kredit buruk yang berangsur pulih,2025-01-01
+1031,KK Medan 2 2 Kas 1,KANTOR KAS,1025,KC Medan 2 2,Area Medan 2,Region 1 (Sumatera Utara),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1032,KK Medan 2 2 Kas 2,KANTOR KAS,1025,KC Medan 2 2,Area Medan 2,Region 1 (Sumatera Utara),Buka,dana_mahal,Pendanaan bergantung deposito berbunga tinggi (COF tinggi),2025-01-01
+1033,KC Deli 1,CABANG,1033,KC Deli 1,Area Deli,Region 1 (Sumatera Utara),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1034,KCP Deli 1 Sub 1,KCP,1033,KC Deli 1,Area Deli,Region 1 (Sumatera Utara),Buka,pemulihan,Kualitas kredit buruk yang berangsur pulih,2025-01-01
+1035,KCP Deli 1 Sub 2,KCP,1033,KC Deli 1,Area Deli,Region 1 (Sumatera Utara),Buka,korporat_volatil,"Dana korporasi sangat volatil, ada penarikan besar",2025-01-01
+1036,UNIT Deli 1 1,UNIT,1033,KC Deli 1,Area Deli,Region 1 (Sumatera Utara),Buka,pemulihan,Kualitas kredit buruk yang berangsur pulih,2025-01-01
+1037,UNIT Deli 1 2,UNIT,1033,KC Deli 1,Area Deli,Region 1 (Sumatera Utara),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1038,UNIT Deli 1 3,UNIT,1033,KC Deli 1,Area Deli,Region 1 (Sumatera Utara),Buka,dpk_menurun,Tabungan & giro retail terus tergerus,2025-01-01
+1039,KK Deli 1 Kas 1,KANTOR KAS,1033,KC Deli 1,Area Deli,Region 1 (Sumatera Utara),Buka,tidak_efisien,Biaya operasional tinggi (CIR & BOPO tinggi),2025-01-01
+1040,KK Deli 1 Kas 2,KANTOR KAS,1033,KC Deli 1,Area Deli,Region 1 (Sumatera Utara),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1041,KC Deli 2,CABANG,1041,KC Deli 2,Area Deli,Region 1 (Sumatera Utara),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1042,KCP Deli 2 Sub 1,KCP,1041,KC Deli 2,Area Deli,Region 1 (Sumatera Utara),Buka,tidak_efisien,Biaya operasional tinggi (CIR & BOPO tinggi),2025-01-01
+1043,KCP Deli 2 Sub 2,KCP,1041,KC Deli 2,Area Deli,Region 1 (Sumatera Utara),Buka,pemulihan,Kualitas kredit buruk yang berangsur pulih,2025-01-01
+1044,UNIT Deli 2 1,UNIT,1041,KC Deli 2,Area Deli,Region 1 (Sumatera Utara),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1045,UNIT Deli 2 2,UNIT,1041,KC Deli 2,Area Deli,Region 1 (Sumatera Utara),Buka,pemulihan,Kualitas kredit buruk yang berangsur pulih,2025-01-01
+1046,UNIT Deli 2 3,UNIT,1041,KC Deli 2,Area Deli,Region 1 (Sumatera Utara),Buka,tidak_efisien,Biaya operasional tinggi (CIR & BOPO tinggi),2025-01-01
+1047,KK Deli 2 Kas 1,KANTOR KAS,1041,KC Deli 2,Area Deli,Region 1 (Sumatera Utara),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1048,KK Deli 2 Kas 2,KANTOR KAS,1041,KC Deli 2,Area Deli,Region 1 (Sumatera Utara),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1049,KC Pematangsiantar 1,CABANG,1049,KC Pematangsiantar 1,Area Pematangsiantar,Region 1 (Sumatera Utara),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1050,KCP Pematangsiantar 1 Sub 1,KCP,1049,KC Pematangsiantar 1,Area Pematangsiantar,Region 1 (Sumatera Utara),Buka,kredit_memburuk,"Kol-2 & NPL naik tajam, CKPN membengkak",2025-01-01
+1051,KCP Pematangsiantar 1 Sub 2,KCP,1049,KC Pematangsiantar 1,Area Pematangsiantar,Region 1 (Sumatera Utara),Buka,kredit_memburuk,"Kol-2 & NPL naik tajam, CKPN membengkak",2025-01-01
+1052,UNIT Pematangsiantar 1 1,UNIT,1049,KC Pematangsiantar 1,Area Pematangsiantar,Region 1 (Sumatera Utara),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1053,UNIT Pematangsiantar 1 2,UNIT,1049,KC Pematangsiantar 1,Area Pematangsiantar,Region 1 (Sumatera Utara),Buka,tumbuh_agresif,"Ekspansi kredit & DPK cepat, kualitas kredit mulai tertekan",2025-01-01
+1054,UNIT Pematangsiantar 1 3,UNIT,1049,KC Pematangsiantar 1,Area Pematangsiantar,Region 1 (Sumatera Utara),Buka,dpk_menurun,Tabungan & giro retail terus tergerus,2025-01-01
+1055,KK Pematangsiantar 1 Kas 1,KANTOR KAS,1049,KC Pematangsiantar 1,Area Pematangsiantar,Region 1 (Sumatera Utara),Buka,dpk_menurun,Tabungan & giro retail terus tergerus,2025-07-07
+1056,KK Pematangsiantar 1 Kas 2,KANTOR KAS,1049,KC Pematangsiantar 1,Area Pematangsiantar,Region 1 (Sumatera Utara),Buka,dana_mahal,Pendanaan bergantung deposito berbunga tinggi (COF tinggi),2025-01-01
+1057,KC Pematangsiantar 2,CABANG,1057,KC Pematangsiantar 2,Area Pematangsiantar,Region 1 (Sumatera Utara),Buka,dpk_menurun,Tabungan & giro retail terus tergerus,2025-01-01
+1058,KCP Pematangsiantar 2 Sub 1,KCP,1057,KC Pematangsiantar 2,Area Pematangsiantar,Region 1 (Sumatera Utara),Buka,pemulihan,Kualitas kredit buruk yang berangsur pulih,2025-01-01
+1059,KCP Pematangsiantar 2 Sub 2,KCP,1057,KC Pematangsiantar 2,Area Pematangsiantar,Region 1 (Sumatera Utara),Buka,tidak_efisien,Biaya operasional tinggi (CIR & BOPO tinggi),2025-01-01
+1060,UNIT Pematangsiantar 2 1,UNIT,1057,KC Pematangsiantar 2,Area Pematangsiantar,Region 1 (Sumatera Utara),Buka,pemulihan,Kualitas kredit buruk yang berangsur pulih,2025-01-01
+1061,UNIT Pematangsiantar 2 2,UNIT,1057,KC Pematangsiantar 2,Area Pematangsiantar,Region 1 (Sumatera Utara),Buka,dpk_menurun,Tabungan & giro retail terus tergerus,2025-01-01
+1062,UNIT Pematangsiantar 2 3,UNIT,1057,KC Pematangsiantar 2,Area Pematangsiantar,Region 1 (Sumatera Utara),Buka,dpk_menurun,Tabungan & giro retail terus tergerus,2025-01-01
+1063,KK Pematangsiantar 2 Kas 1,KANTOR KAS,1057,KC Pematangsiantar 2,Area Pematangsiantar,Region 1 (Sumatera Utara),Buka,dana_mahal,Pendanaan bergantung deposito berbunga tinggi (COF tinggi),2025-01-01
+1064,KK Pematangsiantar 2 Kas 2,KANTOR KAS,1057,KC Pematangsiantar 2,Area Pematangsiantar,Region 1 (Sumatera Utara),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+9001,Regional Office Region 1 (Sumatera Utara),REGIONAL OFFICE,9001,Regional Office Region 1 (Sumatera Utara),-,Region 1 (Sumatera Utara),Buka,kredit_memburuk,"Kol-2 & NPL naik tajam, CKPN membengkak",2025-01-01
+1065,KC Palembang 1 1,CABANG,1065,KC Palembang 1 1,Area Palembang 1,Region 2 (Sumatera Selatan),Buka,kredit_memburuk,"Kol-2 & NPL naik tajam, CKPN membengkak",2025-01-01
+1066,KCP Palembang 1 1 Sub 1,KCP,1065,KC Palembang 1 1,Area Palembang 1,Region 2 (Sumatera Selatan),Buka,pemulihan,Kualitas kredit buruk yang berangsur pulih,2025-01-01
+1067,KCP Palembang 1 1 Sub 2,KCP,1065,KC Palembang 1 1,Area Palembang 1,Region 2 (Sumatera Selatan),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1068,UNIT Palembang 1 1 1,UNIT,1065,KC Palembang 1 1,Area Palembang 1,Region 2 (Sumatera Selatan),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1069,UNIT Palembang 1 1 2,UNIT,1065,KC Palembang 1 1,Area Palembang 1,Region 2 (Sumatera Selatan),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1070,UNIT Palembang 1 1 3,UNIT,1065,KC Palembang 1 1,Area Palembang 1,Region 2 (Sumatera Selatan),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1071,KK Palembang 1 1 Kas 1,KANTOR KAS,1065,KC Palembang 1 1,Area Palembang 1,Region 2 (Sumatera Selatan),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1072,KK Palembang 1 1 Kas 2,KANTOR KAS,1065,KC Palembang 1 1,Area Palembang 1,Region 2 (Sumatera Selatan),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1073,KC Palembang 1 2,CABANG,1073,KC Palembang 1 2,Area Palembang 1,Region 2 (Sumatera Selatan),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1074,KCP Palembang 1 2 Sub 1,KCP,1073,KC Palembang 1 2,Area Palembang 1,Region 2 (Sumatera Selatan),Buka,pemulihan,Kualitas kredit buruk yang berangsur pulih,2025-01-01
+1075,KCP Palembang 1 2 Sub 2,KCP,1073,KC Palembang 1 2,Area Palembang 1,Region 2 (Sumatera Selatan),Buka,kredit_memburuk,"Kol-2 & NPL naik tajam, CKPN membengkak",2025-01-01
+1076,UNIT Palembang 1 2 1,UNIT,1073,KC Palembang 1 2,Area Palembang 1,Region 2 (Sumatera Selatan),Buka,dana_mahal,Pendanaan bergantung deposito berbunga tinggi (COF tinggi),2025-01-01
+1077,UNIT Palembang 1 2 2,UNIT,1073,KC Palembang 1 2,Area Palembang 1,Region 2 (Sumatera Selatan),Buka,pemulihan,Kualitas kredit buruk yang berangsur pulih,2025-01-01
+1078,UNIT Palembang 1 2 3,UNIT,1073,KC Palembang 1 2,Area Palembang 1,Region 2 (Sumatera Selatan),Buka,kredit_memburuk,"Kol-2 & NPL naik tajam, CKPN membengkak",2025-09-01
+1079,KK Palembang 1 2 Kas 1,KANTOR KAS,1073,KC Palembang 1 2,Area Palembang 1,Region 2 (Sumatera Selatan),Buka,tidak_efisien,Biaya operasional tinggi (CIR & BOPO tinggi),2025-01-01
+1080,KK Palembang 1 2 Kas 2,KANTOR KAS,1073,KC Palembang 1 2,Area Palembang 1,Region 2 (Sumatera Selatan),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1081,KC Palembang 2 1,CABANG,1081,KC Palembang 2 1,Area Palembang 2,Region 2 (Sumatera Selatan),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1082,KCP Palembang 2 1 Sub 1,KCP,1081,KC Palembang 2 1,Area Palembang 2,Region 2 (Sumatera Selatan),Buka,korporat_volatil,"Dana korporasi sangat volatil, ada penarikan besar",2025-01-01
+1083,KCP Palembang 2 1 Sub 2,KCP,1081,KC Palembang 2 1,Area Palembang 2,Region 2 (Sumatera Selatan),Buka,kredit_memburuk,"Kol-2 & NPL naik tajam, CKPN membengkak",2025-01-01
+1084,UNIT Palembang 2 1 1,UNIT,1081,KC Palembang 2 1,Area Palembang 2,Region 2 (Sumatera Selatan),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1085,UNIT Palembang 2 1 2,UNIT,1081,KC Palembang 2 1,Area Palembang 2,Region 2 (Sumatera Selatan),Buka,tumbuh_agresif,"Ekspansi kredit & DPK cepat, kualitas kredit mulai tertekan",2025-01-01
+1086,UNIT Palembang 2 1 3,UNIT,1081,KC Palembang 2 1,Area Palembang 2,Region 2 (Sumatera Selatan),Buka,tumbuh_agresif,"Ekspansi kredit & DPK cepat, kualitas kredit mulai tertekan",2025-01-01
+1087,KK Palembang 2 1 Kas 1,KANTOR KAS,1081,KC Palembang 2 1,Area Palembang 2,Region 2 (Sumatera Selatan),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1088,KK Palembang 2 1 Kas 2,KANTOR KAS,1081,KC Palembang 2 1,Area Palembang 2,Region 2 (Sumatera Selatan),Buka,dana_mahal,Pendanaan bergantung deposito berbunga tinggi (COF tinggi),2025-01-01
+1089,KC Palembang 2 2,CABANG,1089,KC Palembang 2 2,Area Palembang 2,Region 2 (Sumatera Selatan),Buka,pemulihan,Kualitas kredit buruk yang berangsur pulih,2025-01-01
+1090,KCP Palembang 2 2 Sub 1,KCP,1089,KC Palembang 2 2,Area Palembang 2,Region 2 (Sumatera Selatan),Buka,dana_mahal,Pendanaan bergantung deposito berbunga tinggi (COF tinggi),2025-01-01
+1091,KCP Palembang 2 2 Sub 2,KCP,1089,KC Palembang 2 2,Area Palembang 2,Region 2 (Sumatera Selatan),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1092,UNIT Palembang 2 2 1,UNIT,1089,KC Palembang 2 2,Area Palembang 2,Region 2 (Sumatera Selatan),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1093,UNIT Palembang 2 2 2,UNIT,1089,KC Palembang 2 2,Area Palembang 2,Region 2 (Sumatera Selatan),Buka,pemulihan,Kualitas kredit buruk yang berangsur pulih,2025-01-01
+1094,UNIT Palembang 2 2 3,UNIT,1089,KC Palembang 2 2,Area Palembang 2,Region 2 (Sumatera Selatan),Buka,tumbuh_agresif,"Ekspansi kredit & DPK cepat, kualitas kredit mulai tertekan",2025-01-01
+1095,KK Palembang 2 2 Kas 1,KANTOR KAS,1089,KC Palembang 2 2,Area Palembang 2,Region 2 (Sumatera Selatan),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1096,KK Palembang 2 2 Kas 2,KANTOR KAS,1089,KC Palembang 2 2,Area Palembang 2,Region 2 (Sumatera Selatan),Buka,dana_mahal,Pendanaan bergantung deposito berbunga tinggi (COF tinggi),2025-01-01
+1097,KC Lampung 1,CABANG,1097,KC Lampung 1,Area Lampung,Region 2 (Sumatera Selatan),Buka,tidak_efisien,Biaya operasional tinggi (CIR & BOPO tinggi),2025-01-01
+1098,KCP Lampung 1 Sub 1,KCP,1097,KC Lampung 1,Area Lampung,Region 2 (Sumatera Selatan),Buka,dana_mahal,Pendanaan bergantung deposito berbunga tinggi (COF tinggi),2025-01-01
+1099,KCP Lampung 1 Sub 2,KCP,1097,KC Lampung 1,Area Lampung,Region 2 (Sumatera Selatan),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1100,UNIT Lampung 1 1,UNIT,1097,KC Lampung 1,Area Lampung,Region 2 (Sumatera Selatan),Buka,tumbuh_agresif,"Ekspansi kredit & DPK cepat, kualitas kredit mulai tertekan",2025-01-01
+1101,UNIT Lampung 1 2,UNIT,1097,KC Lampung 1,Area Lampung,Region 2 (Sumatera Selatan),Buka,pemulihan,Kualitas kredit buruk yang berangsur pulih,2025-01-01
+1102,UNIT Lampung 1 3,UNIT,1097,KC Lampung 1,Area Lampung,Region 2 (Sumatera Selatan),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1103,KK Lampung 1 Kas 1,KANTOR KAS,1097,KC Lampung 1,Area Lampung,Region 2 (Sumatera Selatan),Buka,tidak_efisien,Biaya operasional tinggi (CIR & BOPO tinggi),2025-01-01
+1104,KK Lampung 1 Kas 2,KANTOR KAS,1097,KC Lampung 1,Area Lampung,Region 2 (Sumatera Selatan),Buka,dpk_menurun,Tabungan & giro retail terus tergerus,2026-02-02
+1105,KC Lampung 2,CABANG,1105,KC Lampung 2,Area Lampung,Region 2 (Sumatera Selatan),Buka,dpk_menurun,Tabungan & giro retail terus tergerus,2025-01-01
+1106,KCP Lampung 2 Sub 1,KCP,1105,KC Lampung 2,Area Lampung,Region 2 (Sumatera Selatan),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1107,KCP Lampung 2 Sub 2,KCP,1105,KC Lampung 2,Area Lampung,Region 2 (Sumatera Selatan),Buka,dpk_menurun,Tabungan & giro retail terus tergerus,2025-01-01
+1108,UNIT Lampung 2 1,UNIT,1105,KC Lampung 2,Area Lampung,Region 2 (Sumatera Selatan),Buka,dpk_menurun,Tabungan & giro retail terus tergerus,2025-01-01
+1109,UNIT Lampung 2 2,UNIT,1105,KC Lampung 2,Area Lampung,Region 2 (Sumatera Selatan),Buka,tidak_efisien,Biaya operasional tinggi (CIR & BOPO tinggi),2025-01-01
+1110,UNIT Lampung 2 3,UNIT,1105,KC Lampung 2,Area Lampung,Region 2 (Sumatera Selatan),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1111,KK Lampung 2 Kas 1,KANTOR KAS,1105,KC Lampung 2,Area Lampung,Region 2 (Sumatera Selatan),Buka,tidak_efisien,Biaya operasional tinggi (CIR & BOPO tinggi),2025-01-01
+1112,KK Lampung 2 Kas 2,KANTOR KAS,1105,KC Lampung 2,Area Lampung,Region 2 (Sumatera Selatan),Buka,dana_mahal,Pendanaan bergantung deposito berbunga tinggi (COF tinggi),2025-01-01
+1113,KC Bengkulu 1,CABANG,1113,KC Bengkulu 1,Area Bengkulu,Region 2 (Sumatera Selatan),Buka,kredit_memburuk,"Kol-2 & NPL naik tajam, CKPN membengkak",2025-01-01
+1114,KCP Bengkulu 1 Sub 1,KCP,1113,KC Bengkulu 1,Area Bengkulu,Region 2 (Sumatera Selatan),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1115,KCP Bengkulu 1 Sub 2,KCP,1113,KC Bengkulu 1,Area Bengkulu,Region 2 (Sumatera Selatan),Buka,korporat_volatil,"Dana korporasi sangat volatil, ada penarikan besar",2025-01-01
+1116,UNIT Bengkulu 1 1,UNIT,1113,KC Bengkulu 1,Area Bengkulu,Region 2 (Sumatera Selatan),Buka,dana_mahal,Pendanaan bergantung deposito berbunga tinggi (COF tinggi),2025-01-01
+1117,UNIT Bengkulu 1 2,UNIT,1113,KC Bengkulu 1,Area Bengkulu,Region 2 (Sumatera Selatan),Buka,tumbuh_agresif,"Ekspansi kredit & DPK cepat, kualitas kredit mulai tertekan",2025-01-01
+1118,UNIT Bengkulu 1 3,UNIT,1113,KC Bengkulu 1,Area Bengkulu,Region 2 (Sumatera Selatan),Buka,dana_mahal,Pendanaan bergantung deposito berbunga tinggi (COF tinggi),2025-01-01
+1119,KK Bengkulu 1 Kas 1,KANTOR KAS,1113,KC Bengkulu 1,Area Bengkulu,Region 2 (Sumatera Selatan),Buka,tidak_efisien,Biaya operasional tinggi (CIR & BOPO tinggi),2025-01-01
+1120,KK Bengkulu 1 Kas 2,KANTOR KAS,1113,KC Bengkulu 1,Area Bengkulu,Region 2 (Sumatera Selatan),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1121,KC Bengkulu 2,CABANG,1121,KC Bengkulu 2,Area Bengkulu,Region 2 (Sumatera Selatan),Buka,pemulihan,Kualitas kredit buruk yang berangsur pulih,2025-01-01
+1122,KCP Bengkulu 2 Sub 1,KCP,1121,KC Bengkulu 2,Area Bengkulu,Region 2 (Sumatera Selatan),Buka,korporat_volatil,"Dana korporasi sangat volatil, ada penarikan besar",2025-01-01
+1123,KCP Bengkulu 2 Sub 2,KCP,1121,KC Bengkulu 2,Area Bengkulu,Region 2 (Sumatera Selatan),Buka,dpk_menurun,Tabungan & giro retail terus tergerus,2025-01-01
+1124,UNIT Bengkulu 2 1,UNIT,1121,KC Bengkulu 2,Area Bengkulu,Region 2 (Sumatera Selatan),Buka,dpk_menurun,Tabungan & giro retail terus tergerus,2025-01-01
+1125,UNIT Bengkulu 2 2,UNIT,1121,KC Bengkulu 2,Area Bengkulu,Region 2 (Sumatera Selatan),Buka,sehat,Kinerja sehat dan stabil,2025-01-01
+1126,UNIT Bengkulu 2 3,UNIT,1121,KC Bengkulu 2,Area Bengkulu,Region 2 (Sumatera Selatan),Buka,pemulihan,Kualitas kredit buruk yang berangsur pulih,2025-01-01
+1127,KK Bengkulu 2 Kas 1,KANTOR KAS,1121,KC Bengkulu 2,Area Bengkulu,Region 2 (Sumatera Selatan),Buka,dana_mahal,Pendanaan bergantung deposito berbunga tinggi (COF tinggi),2025-01-01
+1128,KK Bengkulu 2 Kas 2,KANTOR KAS,1121,KC Bengkulu 2,Area Bengkulu,Region 2 (Sumatera Selatan),Buka,tidak_efisien,Biaya operasional tinggi (CIR & BOPO tinggi),2025-01-01
+9002,Regional Office Region 2 (Sumatera Selatan),REGIONAL OFFICE,9002,Regional Office Region 2 (Sumatera Selatan),-,Region 2 (Sumatera Selatan),Buka,tumbuh_agresif,"Ekspansi kredit & DPK cepat, kualitas kredit mulai tertekan",2025-01-01

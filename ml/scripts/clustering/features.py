@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from ews.series import daily_flow, load_profile, load_wide
+from ews.series import daily_flow, load_daily, load_profile
 
 from .config import (
     BASELINE_DAYS,
@@ -55,7 +55,7 @@ def load_series(data_dir: Path) -> tuple[pd.DataFrame, dict[str, pd.DataFrame]]:
     profile = load_profile(data_dir)
     series = {}
     for name, (relative, is_ytd) in SOURCES.items():
-        frame = load_wide(data_dir, relative, profile.index)
+        frame = load_daily(data_dir, relative, profile.index)
         check_daily(name, frame)
         series[name] = daily_flow(frame) if is_ytd else frame
     return profile, series

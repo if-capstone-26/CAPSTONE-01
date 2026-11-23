@@ -202,14 +202,16 @@ def fixture_tables(npl_ratio: np.ndarray) -> dict[str, pd.DataFrame]:
 
 
 def build_fixture(npl_ratio: np.ndarray) -> dict[str, pd.DataFrame]:
-    """Writes the fixture as wide CSVs (one row per office) and loads it through build_series."""
+    """Writes the fixture as long CSVs (one row per office and day) and loads it through build_series."""
     with tempfile.TemporaryDirectory() as tmp:
         for relative, table in fixture_tables(npl_ratio).items():
             path = Path(tmp) / relative
             path.parent.mkdir(parents=True, exist_ok=True)
-            wide = table.T
-            wide.columns = [str(day.date()) for day in table.index]
-            wide.rename_axis("Kode uker").reset_index().to_csv(path, index=False)
+            long = table.rename_axis(index="TANGGAL", columns="Kode uker").stack(future_stack=True).rename("NILAI").reset_index()
+            long["TANGGAL"] = long["TANGGAL"].dt.strftime("%Y-%m-%d")
+            long.sort_values(["Kode uker", "TANGGAL"], kind="stable")[["Kode uker", "TANGGAL", "NILAI"]].to_csv(
+                path, index=False
+            )
         return build_series(Path(tmp), FIXTURE_OFFICES)
 
 

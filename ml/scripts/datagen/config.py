@@ -13,6 +13,11 @@ END_DATE = "2026-10-31"
 CSV_LINE_TERMINATOR = "\n"
 CSV_NA_REP = "NaN"  # ratios that do not apply (no loans, no deposits, office not open yet)
 
+DATE_COL = "TANGGAL"
+VALUE_COL = "NILAI"
+OFFICE_KEY = "Kode uker"
+PROFILE_TABLE = "meta/uko_profile.csv"
+
 DAYS_PER_YEAR = 365
 BUSINESS_DAYS_PER_YEAR = 250
 

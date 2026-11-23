@@ -27,8 +27,12 @@ If you change the generator, regenerate, validate and commit the CSVs and the re
 
 ## Datasets
 
-All tables are wide format: metadata columns, then one column per calendar day **2025-01-01 – 2026-10-31**
-(669 days). Monetary values are whole Rupiah; ratios and rates are decimal fractions (`0.0153` = 1.53%).
+All daily tables are long and key-only: `Kode uker`, then `TANGGAL` (YYYY-MM-DD) and `NILAI`, one row per
+series and calendar day **2025-01-01 – 2026-10-31** (669 days), sorted by series then date. A per-office table
+has 130 × 669 = 86,970 rows. Office metadata is not repeated there: join on `Kode uker` with
+`meta/uko_profile.csv`, the office lookup. `datagen.layout.to_wide` pivots a table back to one column per day and
+`with_office_meta` joins the metadata back.
+Monetary values are whole Rupiah; ratios and rates are decimal fractions (`0.0153` = 1.53%).
 A ratio that does not apply is written as `NaN` (never 0): COC of a Kantor Kas (no loans), COF of a Regional
 Office (no deposits), CIR when NII <= 0, BOPO when operating income <= 0, and every ratio before an office opens.
 `pd.read_csv` reads `NaN` as missing, so it is skipped by `mean()` / `median()`.
@@ -38,11 +42,12 @@ Office (no deposits), CIR when NII <= 0, BOPO when operating income <= 0, and ev
 | `data/dpk/` | 11 | End-of-day deposit balances: Tabungan, Giro, Deposito, CASA, DPK — IWS / NWS / Corp |
 | `data/loan/` | 15 | Outstanding (OS), Kol-2 and NPL × Total / Mikro / Small / Konsumer / Medium |
 | `data/finance/` | 7 | Year-to-date P&L components (reset to 0 every 1 January), used to compute the ratios |
-| `data/ratio/` | 1 | COF, COC, CIR, BOPO per office (one row per office × indicator) |
-| `data/rates/` | 1 | BI-Rate scenario, FTP, deposit rates and loan yields (bank-wide) |
-| `data/meta/` | 1 | `uko_profile.csv`: scenario per office (ground truth for evaluating clustering) and opening date |
+| `data/ratio/` | 1 | COF, COC, CIR, BOPO per office (`Kode uker, INDIKATOR_RASIO, TANGGAL, NILAI`) |
+| `data/rates/` | 1 | BI-Rate scenario, FTP, deposit rates and loan yields (bank-wide; `INDIKATOR, TANGGAL, NILAI`) |
+| `data/meta/` | 1 | `uko_profile.csv`: office lookup, one row per office: metadata columns, scenario (ground truth for evaluating clustering) and opening date |
 
-Metadata columns: `Kode uker, NAMA_UKER, TIPE KANTOR, Kode Cabang, NAMA_CABANG, NAMA AREA, Region Lengkap, Status`.
+Metadata columns (in `uko_profile.csv` only): `Kode uker, NAMA_UKER, TIPE KANTOR, Kode Cabang, NAMA_CABANG, NAMA AREA,
+Region Lengkap, Status`.
 
 ### Hierarchy
 
@@ -260,11 +265,12 @@ scripts/
     ├── loan.py            # loan book, Kol-2 / NPL, interest income, CKPN
     ├── finance.py         # P&L components, YTD accumulation, ratios
     ├── frames.py          # DataFrame helpers
+    ├── layout.py          # long key-only CSV <-> wide frame, metadata join from the profile
     ├── datasets.py        # simulation -> published tables
     ├── validation.py      # checks & statistics
     └── report.py          # Markdown report
 scripts/eda/
-├── data.py                # wide CSV -> date x office frames, NaN before opening
+├── data.py                # long CSV -> date x office frames, NaN before opening
 ├── stats.py               # descriptive stats, returns, ACF, ADF, hierarchy correlation, outliers
 ├── analysis.py            # integrity checks, compositions, calendar effects, Kol-2 -> NPL lag, scenarios
 └── plots.py               # chart style, palette, formatters, chart builders

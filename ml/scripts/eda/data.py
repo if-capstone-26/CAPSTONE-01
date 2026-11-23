@@ -1,7 +1,7 @@
 """Loads the published CSVs as tidy, analysis-ready frames.
 
-Every wide table (metadata columns + one column per day) becomes a frame with dates as rows and
-`Kode uker` as columns. Balances are 0 before an office opens; `EdaData` turns those days into NaN so they
+Every daily table (long and key-only: Kode uker + TANGGAL + NILAI, one row per office and day) becomes a frame
+with dates as rows and `Kode uker` as columns. Office metadata comes from the profile table. Balances are 0 before an office opens; `EdaData` turns those days into NaN so they
 do not distort statistics, the same convention the ratio table already uses.
 """
 
@@ -68,15 +68,17 @@ def loan_table(kind: str, segment: str = "total") -> str:
     return f"loan/loan_{kind}_{segment}_harian.csv"
 
 
-def date_columns(table: pd.DataFrame) -> list[str]:
-    """Columns that hold a day (YYYY-MM-DD); everything else is metadata."""
-    return [c for c in table.columns if c[:2] == "20" and len(c) == 10]
+def table_days(table: pd.DataFrame) -> list[str]:
+    """Days (YYYY-MM-DD) a long table covers, in file order; empty for tables without dates."""
+    if cfg.DATE_COL not in table.columns:
+        return []
+    return list(pd.unique(table[cfg.DATE_COL]))
 
 
-def wide_to_frame(table: pd.DataFrame, key: str = "Kode uker") -> pd.DataFrame:
-    """Wide table -> frame with dates as rows and `key` values as columns (float)."""
-    days = date_columns(table)
-    frame = table.set_index(key)[days].T.astype(float)
+def long_to_frame(table: pd.DataFrame, key: str = "Kode uker") -> pd.DataFrame:
+    """Long table -> frame with dates as rows and `key` values as columns (float), columns in file order."""
+    frame = table.pivot(index=cfg.DATE_COL, columns=key, values=cfg.VALUE_COL).astype(float)
+    frame = frame.reindex(index=table_days(table), columns=pd.unique(table[key]))
     frame.index = pd.to_datetime(frame.index)
     frame.index.name = "tanggal"
     frame.columns.name = key
@@ -94,11 +96,9 @@ class EdaData:
     # ---- metadata -----------------------------------------------------------------------------------------
     @property
     def profile(self) -> pd.DataFrame:
-        """Office profile (scenario, opening date) joined with the hierarchy columns, indexed by Kode uker."""
+        """Office profile (hierarchy columns, scenario, opening date), indexed by Kode uker."""
         if "profile" not in self._cache:
             profile = self.tables[PROFILE_TABLE].set_index("Kode uker")
-            hierarchy = self.tables[DPK_TOTAL].set_index("Kode uker")[["Kode Cabang", "NAMA_CABANG"]]
-            profile = profile.join(hierarchy)
             profile["TANGGAL_BUKA"] = pd.to_datetime(profile["TANGGAL_BUKA"])
             self._cache["profile"] = profile
         return self._cache["profile"]
@@ -127,10 +127,10 @@ class EdaData:
 
     # ---- series -------------------------------------------------------------------------------------------
     def frame(self, relative: str, mask_closed: bool = True) -> pd.DataFrame:
-        """Dates x offices frame of a wide table. With mask_closed, days before opening become NaN."""
+        """Dates x offices frame of a daily table. With mask_closed, days before opening become NaN."""
         cache_key = f"{relative}|{mask_closed}"
         if cache_key not in self._cache:
-            frame = wide_to_frame(self.tables[relative])
+            frame = long_to_frame(self.tables[relative])
             if mask_closed:
                 frame = frame.where(self.opened().reindex(columns=frame.columns))
             self._cache[cache_key] = frame
@@ -151,7 +151,7 @@ class EdaData:
     def ratio(self, indicator: str) -> pd.DataFrame:
         """One YTD ratio (COF/COC/CIR/BOPO). Inapplicable values are already NaN in the CSV."""
         table = self.tables[RATIO_TABLE]
-        return wide_to_frame(table[table["INDIKATOR_RASIO"] == indicator])
+        return long_to_frame(table[table["INDIKATOR_RASIO"] == indicator])
 
     def finance_ytd(self, item: str) -> pd.DataFrame:
         return self.frame(FINANCE_ITEMS[item])
@@ -162,13 +162,13 @@ class EdaData:
 
     def rates(self) -> pd.DataFrame:
         """Dates x rate indicator, as decimal fractions (0.0575 = 5.75%)."""
-        return wide_to_frame(self.tables[RATES_TABLE], key="INDIKATOR")
+        return long_to_frame(self.tables[RATES_TABLE], key="INDIKATOR")
 
 
 def load_data(data_dir: Path = DATA_DIR) -> EdaData:
     """Reads every CSV under data_dir (missing values only from the literal `NaN`)."""
     tables = read_datasets(Path(data_dir))
-    days = date_columns(tables[DPK_TOTAL])
+    days = table_days(tables[DPK_TOTAL])
     return EdaData(tables=tables, calendar=build_calendar(days[0], days[-1]))
 
 
@@ -176,14 +176,15 @@ def catalogue(tables: dict[str, pd.DataFrame]) -> pd.DataFrame:
     """One row per CSV: group, rows, metadata columns, first/last day and missing cells."""
     rows = []
     for path, table in tables.items():
-        days = date_columns(table)
-        values = table[days] if days else table
+        days = table_days(table)
+        values = table[cfg.VALUE_COL] if days else table
+        meta = [c for c in table.columns if c not in (cfg.DATE_COL, cfg.VALUE_COL)]
         rows.append(
             {
                 "file": path,
                 "kelompok": TABLE_GROUPS.get(path.split("/")[0], path.split("/")[0]),
                 "baris": len(table),
-                "kolom_meta": len(table.columns) - len(days),
+                "kolom_meta": len(meta),
                 "hari": len(days),
                 "mulai": days[0] if days else "-",
                 "akhir": days[-1] if days else "-",
@@ -245,5 +246,5 @@ __all__ = [
     "loan_table",
     "scenario_of",
     "share",
-    "wide_to_frame",
+    "long_to_frame",
 ]
