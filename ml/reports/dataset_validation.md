@@ -4,10 +4,11 @@ Sumber: `ml/data` · periode 2025-01-01 s.d. 2026-10-31 · seed 42
 
 Dibuat otomatis oleh `python ml/scripts/validate_datasets.py`; jangan diedit manual.
 
-## Ringkasan: 27/27 cek lolos
+## Ringkasan: 28/28 cek lolos
 
 | Cek | Hasil | Detail |
 | --- | --- | --- |
+| Format long key-only: satu baris per seri x tanggal (TANGGAL, NILAI), metadata di profil | ✅ | 35 tabel harian |
 | Hierarki: 2 region x 4 area, setiap area punya KC, KCP, Unit, KK | ✅ | 2 region, area/region=[4, 4], 128 UKO + 2 Regional Office |
 | Identitas DPK (IWS = korporasi + retail, CASA = giro + tabungan, ...) | ✅ | selisih maks 0 |
 | Total kredit = Mikro + Small + Konsumer + Medium | ✅ | selisih maks 0 |

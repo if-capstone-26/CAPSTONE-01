@@ -15,6 +15,7 @@ import pandas as pd
 from . import config as cfg
 from .bank_calendar import BankCalendar
 from .benchmarks import BENCHMARKS, NPL_STRESS_LEVEL, RATIO_PLAUSIBLE_RANGE
+from .layout import to_wide_all, with_office_meta
 
 LEAF_TABLES = {
     "tabungan": "dpk/dpk_tabungan_harian.csv",
@@ -444,8 +445,43 @@ VALIDATORS = (
 )
 
 
+def check_layout(tables: dict[str, pd.DataFrame], calendar: BankCalendar, result: ValidationResult) -> None:
+    """Every daily table is long, key-only and complete: one row per series and calendar day, in date order, and
+    no office metadata besides Kode uker (that lives in the profile, which covers every office)."""
+    problems = []
+    profile_codes = set(tables[cfg.PROFILE_TABLE][cfg.OFFICE_KEY])
+    for path, table in tables.items():
+        if path == cfg.PROFILE_TABLE:
+            continue
+        if cfg.DATE_COL not in table.columns or cfg.VALUE_COL not in table.columns:
+            problems.append(f"{path}: tanpa kolom {cfg.DATE_COL}/{cfg.VALUE_COL}")
+            continue
+        extra = [c for c in cfg.META_COLS if c != cfg.OFFICE_KEY and c in table.columns]
+        if extra:
+            problems.append(f"{path}: kolom metadata {extra} (seharusnya hanya di profil)")
+        if cfg.OFFICE_KEY in table.columns and set(table[cfg.OFFICE_KEY]) != profile_codes:
+            problems.append(f"{path}: {cfg.OFFICE_KEY} tidak sama dengan profil")
+        keys = [c for c in table.columns if c not in (cfg.DATE_COL, cfg.VALUE_COL)]
+        per_series = table.groupby(keys, sort=False)[cfg.DATE_COL].agg(list)
+        if not all(days == calendar.labels for days in per_series):
+            problems.append(f"{path}: tanggal tidak lengkap/urut per seri")
+    result.add(
+        f"Format long key-only: satu baris per seri x tanggal ({cfg.DATE_COL}, {cfg.VALUE_COL}), metadata di profil",
+        not problems,
+        "; ".join(problems) or f"{len(tables) - 1} tabel harian",
+    )
+
+
 def validate(tables: dict[str, pd.DataFrame], calendar: BankCalendar) -> ValidationResult:
+    """Runs every check on the published (long, key-only) tables; all but the layout check see them pivoted to one
+    column per date with the office metadata joined back from the profile."""
     result = ValidationResult()
+    check_layout(tables, calendar, result)
+    profile = tables[cfg.PROFILE_TABLE]
+    tables = {
+        path: table if path == cfg.PROFILE_TABLE else with_office_meta(table, profile)
+        for path, table in to_wide_all(tables).items()
+    }
     dates = calendar.labels
     for validator in VALIDATORS:
         if validator is check_identities:

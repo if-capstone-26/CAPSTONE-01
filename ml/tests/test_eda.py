@@ -19,15 +19,23 @@ except ImportError:
 
 from eda import analysis as an  # noqa: E402
 from eda import stats as st  # noqa: E402
-from eda.data import load_data, wide_to_frame  # noqa: E402
+from eda.data import load_data, long_to_frame  # noqa: E402
 
 
 class HelperTest(unittest.TestCase):
-    def test_wide_to_frame_puts_dates_on_rows(self):
-        table = pd.DataFrame({"Kode uker": ["1", "2"], "NAMA": ["a", "b"], "2025-01-01": [1, 2], "2025-01-02": [3, 4]})
-        frame = wide_to_frame(table)
-        self.assertEqual(list(frame.columns), ["1", "2"])
+    def test_long_to_frame_puts_dates_on_rows(self):
+        table = pd.DataFrame(
+            {
+                "Kode uker": ["2", "2", "1", "1"],
+                "NAMA": ["b", "b", "a", "a"],
+                "TANGGAL": ["2025-01-01", "2025-01-02"] * 2,
+                "NILAI": [2, 4, 1, 3],
+            }
+        )
+        frame = long_to_frame(table)
+        self.assertEqual(list(frame.columns), ["2", "1"])
         self.assertEqual(frame.loc["2025-01-02", "2"], 4.0)
+        self.assertEqual(frame.loc["2025-01-01", "1"], 1.0)
 
     def test_log_returns_skip_closed_days(self):
         index = pd.date_range("2025-01-01", periods=4)

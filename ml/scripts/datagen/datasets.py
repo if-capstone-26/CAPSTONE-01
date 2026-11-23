@@ -1,4 +1,5 @@
-"""Turns a simulation into the published CSV tables, keyed by path relative to ml/data/."""
+"""Turns a simulation into the published CSV tables (long: one row per series and date), keyed by path relative
+to ml/data/."""
 
 from __future__ import annotations
 
@@ -7,10 +8,12 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from . import config as cfg
 from .bank_calendar import BankCalendar
 from .dpk import DpkResult
 from .finance import financial_ratios, ytd_components
 from .frames import indicator_frame, series_frame, to_rupiah, wide_frame
+from .layout import key_only, to_long
 from .loan import LoanResult
 from .products import DPK_PRODUCTS, LOAN_SEGMENTS
 from .rates import RateScenario
@@ -106,19 +109,29 @@ def rate_table(sim: Simulation) -> dict[str, pd.DataFrame]:
 
 
 def profile_table(sim: Simulation) -> dict[str, pd.DataFrame]:
-    """Ground-truth scenario per office, for evaluating clustering. Not an input feature."""
-    profile = sim.offices[["Kode uker", "NAMA_UKER", "TIPE KANTOR", "NAMA AREA", "Region Lengkap"]].copy()
+    """Office lookup: every metadata column plus the ground-truth scenario (for evaluating clustering, not an
+    input feature) and the opening date."""
+    profile = sim.offices[cfg.META_COLS].copy()
     profile["SKENARIO"] = sim.profiles.scenario
     profile["DESKRIPSI_SKENARIO"] = [SCENARIOS[s].description for s in sim.profiles.scenario]
     profile["TANGGAL_BUKA"] = [sim.calendar.labels[d] for d in sim.profiles.open_day]
-    return {"meta/uko_profile.csv": profile}
+    return {cfg.PROFILE_TABLE: profile}
 
 
 TABLE_BUILDERS = (dpk_tables, loan_tables, finance_and_ratio_tables, rate_table, profile_table)
 
 
-def build_tables(sim: Simulation) -> dict[str, pd.DataFrame]:
+def build_wide_tables(sim: Simulation) -> dict[str, pd.DataFrame]:
+    """Every table in wide form (one column per date); the office profile has no dates."""
     tables: dict[str, pd.DataFrame] = {}
     for build in TABLE_BUILDERS:
         tables.update(build(sim))
     return tables
+
+
+def build_tables(sim: Simulation) -> dict[str, pd.DataFrame]:
+    """Every table as published: daily tables long and key-only (Kode uker [+ indicator], TANGGAL, NILAI), office
+    metadata only in the profile."""
+    return {
+        path: t if path == cfg.PROFILE_TABLE else to_long(key_only(t)) for path, t in build_wide_tables(sim).items()
+    }
