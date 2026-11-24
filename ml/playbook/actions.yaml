@@ -670,7 +670,7 @@
   type: proses
   metrics: [dpk, cof]
   pattern: "dpk warning"
-  office_types: [CABANG, KCP, UNIT, "KANTOR KAS"]
+  office_types: [CABANG, KCP]
   rationale: "Kecukupan likuiditas dipantau lewat proyeksi arus kas yang memperhitungkan perilaku nasabah."
   sources: [{doc: ar-bca-2025, page: 168}, {doc: seojk-34-2016-lamp1, page: 62}]
 
@@ -684,7 +684,7 @@
   sources: [{doc: ar-bni-2025, page: 247}, {doc: ar-bni-2025, page: 68}]
 
 - id: kredit-target-sector-selection
-  action: "Tetapkan sektor sasaran kredit unit berdasarkan pertumbuhan dan NPL sektor di wilayah; kurangi penyaluran baru ke sektor yang NPL-nya naik."
+  action: "Usulkan sektor sasaran kredit unit ke kantor wilayah berdasarkan pertumbuhan dan NPL sektor; kurangi penyaluran baru ke sektor yang NPL-nya naik."
   type: review
   metrics: [kredit, npl_ratio]
   pattern: "kredit improving + npl_ratio worsening"
