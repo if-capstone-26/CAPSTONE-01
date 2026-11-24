@@ -3,8 +3,10 @@
 # Office types = TIPE KANTOR in uko_profile.csv: CABANG, KCP, UNIT, "KANTOR KAS"
 #   (Kantor Kas: no action whose metrics are all lending_only; REGIONAL OFFICE rows are not UKO and get no actions)
 # Action types: monitoring | penagihan | review | proses | sdm | eskalasi
-# pattern syntax (optional): "<metric> improving|stable|worsening" (the input's `trend`), joined with " + "
+# pattern syntax (optional): "<metric> <state>" joined with " + "; every pattern metric must also be in `metrics`
+#   state = improving | stable | worsening (the input's `trend`) or warning | critical (the input's `urgency`; warning also matches critical)
 # action: at most 160 characters (MAX_TITLE_CHARS) and no numbers other than 1-10 
+# sources[].doc = an id in ml/corpus/manifest.csv; page = printed page number
 
 # ---------------------------------------------------------------- Kol-2
 - id: kol2-debtor-visit
@@ -20,6 +22,7 @@
   action: "Masukkan debitur dengan sinyal peringatan dini (tunggakan berulang, mutasi rekening turun) ke watchlist unit dan bahas dalam rapat unit."
   type: monitoring
   metrics: [kol2_ratio, npl_ratio]
+  pattern: "kol2_ratio worsening + npl_ratio stable"
   office_types: [CABANG, KCP, UNIT]
   rationale: "Watchlist menandai debitur yang kualitasnya berpotensi turun sehingga tindakan pencegahan bisa dimulai."
   sources: [{doc: ar-mandiri-2025, page: 788}, {doc: seojk-34-2016-lamp1, page: 37}, {doc: ar-bca-2025, page: 99}, {doc: ar-bni-2025, page: 369}, {doc: ar-bri-2025, page: 858}]
@@ -36,6 +39,7 @@
   action: "Identifikasi debitur Kol-2 yang kesulitan membayar tetapi usahanya masih prospektif, lalu ajukan sebagai kandidat restrukturisasi ke pemutus yang lebih tinggi."
   type: eskalasi
   metrics: [kol2_ratio, npl_ratio]
+  pattern: "kol2_ratio warning"
   office_types: [CABANG, KCP, UNIT]
   rationale: "Restrukturisasi hanya untuk debitur yang kesulitan bayar namun prospektif, dan diputus pejabat di atas pemutus kredit awal."
   sources: [{doc: pojk-40-2019, page: 41}, {doc: pojk-40-2019, page: 43}]
@@ -44,6 +48,7 @@
   action: "Pantau tenggat penyerahan laporan keuangan debitur dan tagih laporannya sebelum jatuh tempo."
   type: monitoring
   metrics: [kol2_ratio, npl_ratio]
+  pattern: "kol2_ratio stable + npl_ratio stable"
   office_types: [CABANG, KCP, UNIT]
   rationale: "Keterlambatan laporan keuangan debitur dapat menurunkan kualitas kredit satu tingkat."
   sources: [{doc: pojk-40-2019, page: 10}]
@@ -52,6 +57,7 @@
   action: "Periksa apakah debitur Kol-2 memiliki fasilitas lain di unit atau bank lain dan samakan kolektibilitasnya."
   type: review
   metrics: [kol2_ratio, npl_ratio]
+  pattern: "kol2_ratio worsening + npl_ratio worsening"
   office_types: [CABANG, KCP, UNIT]
   rationale: "Aset untuk debitur yang sama wajib memiliki satu kualitas, mengikuti kualitas terendah."
   sources: [{doc: pojk-40-2019, page: 7}, {doc: pojk-40-2019, page: 8}]
@@ -69,6 +75,7 @@
   action: "Serahkan debitur Kurang Lancar, Diragukan dan Macet ke petugas penyelesaian kredit yang terpisah dari pemrakarsa kredit."
   type: eskalasi
   metrics: [npl_ratio]
+  pattern: "npl_ratio warning"
   office_types: [CABANG, KCP, UNIT]
   rationale: "Fungsi penyelesaian kredit bermasalah dipisahkan dari fungsi penyaluran kredit."
   sources: [{doc: ar-bri-2025, page: 857}]
@@ -85,6 +92,7 @@
   action: "Tindak lanjuti janji bayar debitur tepat pada tanggal yang dijanjikan; bila ingkar, eskalasikan ke kepala unit."
   type: penagihan
   metrics: [npl_ratio, kol2_ratio]
+  pattern: "npl_ratio worsening"
   office_types: [CABANG, KCP, UNIT]
   rationale: "Tindakan perbaikan dini atas kredit yang memburuk mengurangi kerugian."
   sources: [{doc: bcbs-crp-2025, page: 14}]
@@ -101,6 +109,7 @@
   action: "Pantau pembayaran angsuran debitur restrukturisasi dan laporkan yang menunggak."
   type: monitoring
   metrics: [npl_ratio, ckpn]
+  pattern: "npl_ratio improving"
   office_types: [CABANG, KCP, UNIT]
   rationale: "Kualitas kredit restrukturisasi baru dapat naik setelah tiga kali pembayaran berturut-turut dan bisa turun kembali bila menunggak."
   sources: [{doc: pojk-40-2019, page: 44}]
@@ -117,6 +126,7 @@
   action: "Lanjutkan penagihan atas kredit hapus buku dan catat realisasi recovery."
   type: penagihan
   metrics: [npl_ratio, coc]
+  pattern: "coc warning"
   office_types: [CABANG, KCP, UNIT]
   rationale: "Upaya penagihan dan catatan aset yang dihapus buku wajib dipelihara; realisasi recovery dilaporkan ke manajemen."
   sources: [{doc: pojk-40-2019, page: 49}, {doc: ar-bca-2025, page: 216}, {doc: ar-bri-2025, page: 367}]
@@ -125,6 +135,7 @@
   action: "Review konsentrasi kredit unit per sektor dan segmen; laporkan sektor yang NPL-nya naik ke kantor wilayah."
   type: review
   metrics: [npl_ratio, kredit]
+  pattern: "npl_ratio worsening + kredit improving"
   office_types: [CABANG, KCP, UNIT]
   rationale: "Risiko konsentrasi dianalisis berkala; kualitas kredit UMKM dan konsumer sedang tertekan di tingkat industri."
   sources: [{doc: seojk-34-2016-lamp1, page: 40}, {doc: ksk-47-2026, page: 15}]
@@ -133,6 +144,7 @@
   action: "Pantau dasbor kualitas kredit unit (NPL, Kol-2, recovery) dan bahas dalam rapat kepala unit."
   type: monitoring
   metrics: [npl_ratio, kol2_ratio]
+  pattern: "npl_ratio improving + kol2_ratio worsening"
   office_types: [CABANG, KCP, UNIT]
   rationale: "Dasbor risiko kredit memantau kualitas, eksposur sektor dan recovery sampai level unit bisnis."
   sources: [{doc: ar-bri-2025, page: 858}]
@@ -149,6 +161,7 @@
   action: "Pantau secara khusus kredit yang baru dicairkan dan mulai menunggak, lalu bahas dengan pemrakarsanya."
   type: monitoring
   metrics: [npl_ratio, kol2_ratio, kredit]
+  pattern: "kredit improving + kol2_ratio worsening"
   office_types: [CABANG, KCP, UNIT]
   rationale: "Seluruh eksposur perlu dipantau dan eksposur bermasalah diidentifikasi sejak dini."
   sources: [{doc: bcbs-crp-2025, page: 9}, {doc: ar-bni-2025, page: 368}]
@@ -158,6 +171,7 @@
   action: "Susun daftar fasilitas yang akan jatuh tempo dan jadwalkan review perpanjangannya sebelum jatuh tempo."
   type: review
   metrics: [kredit]
+  pattern: "kredit stable"
   office_types: [CABANG, KCP, UNIT]
   rationale: "Perpanjangan kredit melalui proses formal yang terjadwal; kaji ulang berkala atas penyediaan dana."
   sources: [{doc: bcbs-crp-2025, page: 8}, {doc: seojk-34-2016-lamp1, page: 31}]
@@ -166,6 +180,7 @@
   action: "Review status pengajuan kredit di unit dan selesaikan berkas yang tertahan melewati SLA."
   type: proses
   metrics: [kredit]
+  pattern: "kredit worsening"
   office_types: [CABANG, KCP, UNIT]
   rationale: "Proses persetujuan kredit harus formal, tertelusur dan dikelola dengan baik."
   sources: [{doc: bcbs-crp-2025, page: 8}, {doc: bcbs-crp-2025, page: 13}]
@@ -174,6 +189,7 @@
   action: "Pastikan analis dan pemutus kredit adalah orang berbeda dan setiap putusan memiliki dua persetujuan."
   type: proses
   metrics: [kredit, npl_ratio]
+  pattern: "kredit improving + npl_ratio stable"
   office_types: [CABANG, KCP, UNIT]
   rationale: "Prinsip four-eyes dan pemisahan fungsi pemrakarsa dan pemutus diterapkan dalam proses kredit."
   sources: [{doc: ar-mandiri-2025, page: 777}, {doc: seojk-34-2016-lamp1, page: 31}, {doc: ar-bca-2025, page: 99}, {doc: ar-bri-2025, page: 843}, {doc: ar-bri-2025, page: 857}, {doc: pojk-12-2024-lamp1, page: 5}]
@@ -190,6 +206,7 @@
   action: "Pantau pemakaian limit dan pemenuhan syarat kredit; catat pelanggaran dan tindak lanjutnya."
   type: monitoring
   metrics: [kredit, kol2_ratio]
+  pattern: "kredit improving + kol2_ratio stable"
   office_types: [CABANG, KCP, UNIT]
   rationale: "Pemantauan efektif mencakup kepatuhan pada persyaratan kredit dan pemantauan limit."
   sources: [{doc: seojk-34-2016-lamp1, page: 39}]
@@ -198,6 +215,7 @@
   action: "Sesuaikan target kredit unit dengan batas konsentrasi sektor yang ditetapkan dalam rencana kerja."
   type: review
   metrics: [kredit, npl_ratio]
+  pattern: "kredit improving + npl_ratio improving"
   office_types: [CABANG, KCP, UNIT]
   rationale: "Target batas konsentrasi ditetapkan dalam rencana tahunan; limit sektor dipakai untuk mengendalikan risiko."
   sources: [{doc: seojk-34-2016-lamp1, page: 40}, {doc: ar-bri-2025, page: 858}, {doc: ar-bri-2025, page: 374}]
@@ -207,6 +225,7 @@
   action: "Pastikan agunan diikat sempurna dan diasuransikan dengan banker's clause; daftar agunan yang belum lengkap dan selesaikan."
   type: proses
   metrics: [ckpn, coc]
+  pattern: "ckpn stable + coc stable"
   office_types: [CABANG, KCP, UNIT]
   rationale: "Agunan hanya dapat menjadi pengurang pencadangan bila dokumen hukum, pengikatan dan asuransinya memadai."
   sources: [{doc: pojk-40-2019, page: 36}]
@@ -223,6 +242,7 @@
   action: "Pantau debitur lancar yang mulai menunggak karena berpotensi pindah ke stage 2 dan menaikkan CKPN."
   type: monitoring
   metrics: [ckpn, coc, kol2_ratio]
+  pattern: "ckpn worsening + kol2_ratio worsening"
   office_types: [CABANG, KCP, UNIT]
   rationale: "Peningkatan risiko kredit yang signifikan menentukan staging dan besar pencadangan."
   sources: [{doc: ar-bri-2025, page: 381}]
@@ -231,6 +251,7 @@
   action: "Kaji ulang kolektibilitas seluruh debitur unit sebelum tutup buku."
   type: review
   metrics: [ckpn, npl_ratio]
+  pattern: "ckpn worsening + npl_ratio stable"
   office_types: [CABANG, KCP, UNIT]
   rationale: "Kualitas aset wajib dinilai kembali paling sedikit setiap triwulan."
   sources: [{doc: pojk-40-2019, page: 9}]
@@ -239,15 +260,18 @@
   action: "Bahas debitur dengan CKPN terbesar di rapat kredit unit dan tetapkan langkah penyelesaian per debitur."
   type: review
   metrics: [ckpn, coc]
+  pattern: "ckpn worsening + coc worsening"
   office_types: [CABANG, KCP, UNIT]
   rationale: "Komite kredit meninjau pencadangan dan penyelesaian kredit bermasalah."
   sources: [{doc: ar-bni-2025, page: 366}, {doc: ar-bri-2025, page: 367}]
 
 # ---------------------------------------------------------------- CoC
+
 - id: coc-early-cure
   action: "Hubungi debitur segera setelah mulai menunggak, sebelum tunggakannya bertambah."
   type: penagihan
   metrics: [coc, kol2_ratio]
+  pattern: "coc worsening + kol2_ratio worsening"
   office_types: [CABANG, KCP, UNIT]
   rationale: "Tindakan perbaikan dini menekan migrasi kualitas; beban pencadangan dipantau lewat indikator cost of credit."
   sources: [{doc: bcbs-crp-2025, page: 9}, {doc: bcbs-crp-2025, page: 14}]
@@ -257,6 +281,7 @@
   action: "Pantau porsi 10 deposan terbesar unit dan laporkan ke kantor wilayah bila porsinya naik."
   type: monitoring
   metrics: [dpk, cof]
+  pattern: "dpk worsening"
   office_types: [CABANG, KCP, UNIT, "KANTOR KAS"]
   rationale: "Peningkatan konsentrasi sumber dana adalah indikator peringatan dini likuiditas."
   sources: [{doc: seojk-34-2016-lamp1, page: 59}, {doc: ar-bni-2025, page: 538}]
@@ -265,6 +290,7 @@
   action: "Susun daftar deposito yang akan jatuh tempo dan hubungi nasabahnya sebelum jatuh tempo untuk konfirmasi rencana dana."
   type: proses
   metrics: [dpk]
+  pattern: "dpk improving"
   office_types: [CABANG, KCP, UNIT, "KANTOR KAS"]
   rationale: "Proyeksi arus kas disusun dengan memperhitungkan perilaku nasabah."
   sources: [{doc: seojk-34-2016-lamp1, page: 62}]
@@ -290,6 +316,7 @@
   action: "Petakan instansi dan perusahaan pembayar gaji di wilayah UKO dan jadwalkan kunjungan RM."
   type: proses
   metrics: [dpk, cof]
+  pattern: "dpk improving + cof improving"
   office_types: [CABANG, KCP, UNIT]
   rationale: "Dana transaksional berbiaya rendah dan simpanan yang stabil diutamakan sebagai sumber pendanaan."
   sources: [{doc: pillar3-btn-2025-12, page: 59}, {doc: ar-bri-2025, page: 859}]
@@ -298,6 +325,7 @@
   action: "Hitung porsi dana institusi vs perorangan; bila satu nasabah dominan, susun rencana diversifikasi sumber dana bersama kantor wilayah."
   type: review
   metrics: [dpk, cof]
+  pattern: "dpk improving + cof stable"
   office_types: [CABANG, KCP, UNIT, "KANTOR KAS"]
   rationale: "Bank harus menjaga diversifikasi dan stabilitas sumber dana."
   sources: [{doc: seojk-34-2016-lamp1, page: 58}, {doc: pillar3-btn-2025-12, page: 66}, {doc: ar-bca-2025, page: 102}]
@@ -316,6 +344,7 @@
   action: "Pantau komposisi giro dan tabungan terhadap deposito unit dan laporkan pergeseran ke deposito."
   type: monitoring
   metrics: [cof, dpk]
+  pattern: "cof warning"
   office_types: [CABANG, KCP, UNIT, "KANTOR KAS"]
   rationale: "Komposisi dana murah dipantau sebagai penopang margin; dana transaksional berbiaya rendah diutamakan."
   sources: [{doc: pillar3-btn-2025-12, page: 59}, {doc: ar-bri-2025, page: 55}]
@@ -324,6 +353,7 @@
   action: "Identifikasi nasabah giro/tabungan bersaldo besar yang aktivitas transaksinya menurun dan jadwalkan kunjungan RM untuk menanyakan kendala layanan."
   type: monitoring
   metrics: [cof, dpk]
+  pattern: "cof worsening + dpk stable"
   office_types: [CABANG, KCP, UNIT]
   rationale: "Menjaga dana transaksional berbiaya rendah menahan kenaikan biaya dana."
   sources: [{doc: pillar3-btn-2025-12, page: 63}]
@@ -333,6 +363,7 @@
   action: "Review realisasi biaya operasional unit terhadap anggaran dan jelaskan pos yang melampaui."
   type: review
   metrics: [bopo, cir]
+  pattern: "bopo worsening + cir worsening"
   office_types: [CABANG, KCP, UNIT, "KANTOR KAS"]
   rationale: "BOPO berpengaruh negatif terhadap profitabilitas; biaya overhead industri tumbuh lebih cepat dari pendapatan non-bunga."
   sources: [{doc: ar-bni-2025, page: 351}, {doc: jrn-fajrin-2026, page: 1149}, {doc: jrn-fajrin-2026, page: 1154}]
@@ -341,6 +372,7 @@
   action: "Kaji ulang prosedur kerja yang sering salah atau diulang dan usulkan perbaikannya ke kantor wilayah."
   type: proses
   metrics: [cir, bopo]
+  pattern: "bopo worsening"
   office_types: [CABANG, KCP, UNIT, "KANTOR KAS"]
   rationale: "Kaji ulang berkala atas prosedur dan praktik operasional mengurangi kesalahan manusia."
   sources: [{doc: seojk-34-2016-lamp1, page: 82}, {doc: jrn-fajrin-2026, page: 1154}]
@@ -356,7 +388,7 @@
 - id: opex-rcsa-followup
   action: "Lakukan RCSA unit dan tindak lanjuti kontrol yang dinilai lemah sampai tuntas."
   type: review
-  metrics: [bopo]
+  metrics: [bopo, cir]
   office_types: [CABANG, KCP, UNIT, "KANTOR KAS"]
   rationale: "RCSA dan KRI dipakai setiap unit untuk mengidentifikasi risiko operasional dan menetapkan kontrol."
   sources: [{doc: ar-mandiri-2025, page: 781}, {doc: pillar3-btn-2025-12, page: 73}, {doc: ar-bca-2025, page: 101}, {doc: ar-bni-2025, page: 539}, {doc: ar-bri-2025, page: 858}]
@@ -372,7 +404,8 @@
 - id: opex-mandatory-leave-rotation
   action: "Terapkan cuti wajib dan rotasi petugas pada posisi sensitif (teller, kas, administrasi kredit)."
   type: sdm
-  metrics: [bopo]
+  metrics: [bopo, cir]
+  pattern: "bopo stable + cir stable"
   office_types: [CABANG, KCP, UNIT, "KANTOR KAS"]
   rationale: "Kewajiban cuti dan rotasi rutin mencegah self-dealing, persekongkolan dan penyembunyian transaksi."
   sources: [{doc: seojk-34-2016-lamp1, page: 76}, {doc: seojk-34-2016-lamp1, page: 83}, {doc: pojk-12-2024-lamp1, page: 5}]
@@ -381,6 +414,7 @@
   action: "Sesuaikan penempatan petugas layanan dengan volume transaksi di unit."
   type: sdm
   metrics: [cir, bopo]
+  pattern: "cir worsening + bopo worsening"
   office_types: [CABANG, KCP, UNIT, "KANTOR KAS"]
   rationale: "Penempatan pegawai disesuaikan dengan kebutuhan organisasi."
   sources: [{doc: seojk-34-2016-lamp1, page: 78}]
@@ -389,6 +423,7 @@
   action: "Gunakan pelatihan berbasis klaster di unit kerja untuk menekan biaya pelatihan tanpa menurunkan kualitasnya."
   type: sdm
   metrics: [cir, bopo]
+  pattern: "cir stable + bopo stable"
   office_types: [CABANG, KCP, UNIT, "KANTOR KAS"]
   rationale: "Pelatihan berbasis klaster di unit kerja menurunkan biaya pelatihan tanpa menurunkan efektivitas dan kualitas program."
   sources: [{doc: ar-bri-2025, page: 175}]
@@ -411,12 +446,15 @@
   sources: [{doc: jrn-fajrin-2026, page: 1153}]
 
 - id: bopo-industry-benchmark
-  action: "Bandingkan BOPO dan CIR unit dengan rentang industri terbaru dan laporkan selisihnya."
+  action: "Bandingkan BOPO dan CIR unit dengan rentang industri terbaru sebagai pembanding selain median klaster, dan laporkan selisihnya."
   type: monitoring
   metrics: [bopo, cir]
+  pattern: "bopo warning"
   office_types: [CABANG, KCP, UNIT, "KANTOR KAS"]
   rationale: "Rentabilitas dinilai juga dengan membandingkan terhadap peer group."
   sources: [{doc: lspi-ojk-2026q1, page: 37}]
+
+  # ---- more entries (all metrics)
 
 - id: npl-staged-collection
   action: "Jalankan penagihan bertahap: pengingat sebelum jatuh tempo, lalu telepon dan surat peringatan, lalu kunjungan lapangan; catat tahap tiap debitur."
@@ -430,6 +468,7 @@
   action: "Kirim pengingat ke debitur sebelum tanggal jatuh tempo angsuran, terutama debitur yang pernah menunggak."
   type: penagihan
   metrics: [kol2_ratio, coc]
+  pattern: "kol2_ratio stable"
   office_types: [CABANG, KCP, UNIT]
   rationale: "Pengingat preventif sebelum jatuh tempo mencegah tunggakan awal yang memicu migrasi kualitas."
   sources: [{doc: ar-bca-2025, page: 216}]
@@ -446,6 +485,7 @@
   action: "Cek ulang sampel berkas kredit unit: ketepatan kolektibilitas dan kelengkapan administrasi, sebelum diperiksa audit."
   type: review
   metrics: [npl_ratio, ckpn]
+  pattern: "npl_ratio stable + ckpn stable"
   office_types: [CABANG, KCP, UNIT]
   rationale: "Kaji ulang kredit independen memeriksa administrasi dan akurasi peringkat risiko kredit."
   sources: [{doc: ar-bca-2025, page: 98}, {doc: bcbs-crp-2025, page: 9}, {doc: bcbs-crp-2025, page: 13}]
@@ -454,6 +494,7 @@
   action: "Pantau perubahan struktur dana unit, volatilitas saldo dan porsi dana inti; laporkan pergeseran besar."
   type: monitoring
   metrics: [dpk, cof]
+  pattern: "dpk improving + cof worsening"
   office_types: [CABANG, KCP, UNIT, "KANTOR KAS"]
   rationale: "Perubahan struktur dana, volatilitas dan dana inti dipantau harian, bulanan dan tahunan termasuk persaingan suku bunga."
   sources: [{doc: ar-bni-2025, page: 538}]
@@ -462,6 +503,7 @@
   action: "Wajibkan petugas unit menyelesaikan e-learning kesadaran risiko dan keamanan."
   type: sdm
   metrics: [bopo, cir]
+  pattern: "bopo stable"
   office_types: [CABANG, KCP, UNIT, "KANTOR KAS"]
   rationale: "Program kesadaran risiko dan pelatihan keamanan rutin menekan kerugian operasional."
   sources: [{doc: ar-bca-2025, page: 101}]
@@ -470,6 +512,7 @@
   action: "Sebelum tanggal debet angsuran, cek apakah saldo rekening debitur cukup; hubungi debitur yang saldonya kurang."
   type: monitoring
   metrics: [kol2_ratio, coc]
+  pattern: "kol2_ratio stable + coc stable"
   office_types: [CABANG, KCP, UNIT]
   rationale: "Ketersediaan dana di rekening debitur dipantau intensif untuk memastikan kewajiban dibayar tepat waktu."
   sources: [{doc: ar-bni-2025, page: 368}, {doc: ar-bni-2025, page: 369}]
@@ -478,6 +521,7 @@
   action: "Urutkan daftar penagihan berdasarkan riwayat pembayaran debitur dan kerjakan dulu debitur yang paling berisiko."
   type: penagihan
   metrics: [npl_ratio, kol2_ratio]
+  pattern: "npl_ratio worsening + kol2_ratio worsening"
   office_types: [CABANG, KCP, UNIT]
   rationale: "Prioritas penagihan disegmentasi berdasarkan riwayat transaksi dan pembayaran."
   sources: [{doc: ar-bni-2025, page: 370}]
@@ -486,6 +530,7 @@
   action: "Pantau dokumen kredit dan agunan yang akan habis masa berlakunya (mis. polis asuransi, hak atas tanah) dan minta debitur memperpanjang sebelum kedaluwarsa."
   type: proses
   metrics: [ckpn, coc]
+  pattern: "ckpn stable"
   office_types: [CABANG, KCP, UNIT]
   rationale: "Dokumen kredit/agunan yang lewat jatuh tempo dipantau dan debitur diminta segera memperpanjang; agunan hanya mengurangi pencadangan bila dokumen dan asuransinya memadai."
   sources: [{doc: ar-bni-2025, page: 370}, {doc: pojk-40-2019, page: 36}]
@@ -494,7 +539,7 @@
   action: "Bila kualitas kredit unit melewati ambang yang ditetapkan, alihkan fokus unit dari ekspansi ke perbaikan kualitas sampai kembali di bawah ambang."
   type: review
   metrics: [kredit, npl_ratio]
-  pattern: "npl_ratio worsening"
+  pattern: "npl_ratio warning + kredit improving"
   office_types: [CABANG, KCP, UNIT]
   rationale: "Kinerja kualitas kredit tiap unit menjadi dasar apakah unit fokus ekspansi atau perbaikan kualitas; ada ambang pre-NPL dan NPL per program."
   sources: [{doc: ar-bni-2025, page: 368}, {doc: ar-bni-2025, page: 369}, {doc: ar-bri-2025, page: 858}]
@@ -503,6 +548,7 @@
   action: "Pantau aktivitas petugas penagihan (jumlah kunjungan, janji bayar, realisasi bayar) dan bahas hasilnya dalam rapat unit."
   type: sdm
   metrics: [npl_ratio, coc]
+  pattern: "npl_ratio worsening + coc worsening"
   office_types: [CABANG, KCP, UNIT]
   rationale: "Aktivitas dan produktivitas petugas penagihan dipantau melalui aplikasi mobile collection."
   sources: [{doc: ar-bni-2025, page: 369}]
@@ -511,6 +557,7 @@
   action: "Bagikan pelajaran dari kasus kredit bermasalah di unit kepada RM dan analis kredit."
   type: sdm
   metrics: [npl_ratio, kol2_ratio]
+  pattern: "npl_ratio improving + kol2_ratio improving"
   office_types: [CABANG, KCP, UNIT]
   rationale: "Lessons learned disampaikan rutin ke unit pemroses kredit untuk meningkatkan budaya risiko dan kualitas keputusan kredit."
   sources: [{doc: ar-bni-2025, page: 368}]
@@ -518,7 +565,7 @@
 - id: opex-know-your-employee
   action: "Kenali profil pegawai di posisi sensitif (KYE): perhatikan perubahan perilaku atau gaya hidup yang tidak wajar dan laporkan indikasinya."
   type: sdm
-  metrics: [bopo]
+  metrics: [bopo, cir]
   office_types: [CABANG, KCP, UNIT, "KANTOR KAS"]
   rationale: "Penerapan KYE, termasuk pemantauan profil pegawai, adalah bagian dari strategi anti-fraud."
   sources: [{doc: ar-bni-2025, page: 1116}, {doc: ar-bni-2025, page: 1117}, {doc: pojk-12-2024-lamp1, page: 7}]
@@ -542,7 +589,7 @@
 - id: opex-whistleblowing-awareness
   action: "Sosialisasikan saluran pengaduan pelanggaran (whistleblowing) kepada petugas unit, termasuk jaminan kerahasiaan dan perlindungan pelapor."
   type: sdm
-  metrics: [bopo]
+  metrics: [bopo, cir]
   office_types: [CABANG, KCP, UNIT, "KANTOR KAS"]
   rationale: "Mekanisme pengaduan dengan perlindungan pelapor adalah bagian dari pilar deteksi strategi anti fraud."
   sources: [{doc: pojk-12-2024-lamp1, page: 7}]
@@ -554,3 +601,274 @@
   office_types: [CABANG, KCP, UNIT]
   rationale: "POJK 19/2022: untuk debitur terdampak di daerah yang ditetapkan OJK, kualitas kredit s.d. Rp10 miliar dapat dinilai dari ketepatan membayar dan kredit yang direstrukturisasi dapat berkualitas lancar."
   sources: [{doc: pojk-19-2022, page: 3}, {doc: pojk-19-2022, page: 4}, {doc: pojk-19-2022, page: 5}]
+
+- id: cof-casa-average-balance
+  action: "Bandingkan saldo rata-rata giro dan tabungan unit dengan saldo akhir bulannya; telusuri nasabah yang saldonya hanya naik menjelang akhir bulan."
+  type: monitoring
+  metrics: [cof, dpk]
+  pattern: "dpk improving + cof worsening"
+  office_types: [CABANG, KCP, UNIT, "KANTOR KAS"]
+  rationale: "Biaya dana dihitung dari saldo rata-rata, sehingga selisih saldo akhir dan saldo rata-rata CASA perlu dipersempit; target saldo rata-rata harian giro dipantau."
+  sources: [{doc: ar-bri-2025, page: 803}, {doc: ar-bri-2025, page: 652}]
+
+- id: cof-debtor-operating-account
+  action: "Pantau saldo giro debitur modal kerja dibanding plafon kreditnya; ajak debitur yang transaksi usahanya di bank lain memusatkannya di rekening unit."
+  type: monitoring
+  metrics: [cof, kredit, dpk]
+  pattern: "kredit improving + cof worsening"
+  office_types: [CABANG, KCP, UNIT]
+  rationale: "Rasio giro terhadap kredit modal kerja debitur dijaga lewat account plan; transaksi usaha di rekening sendiri menambah dana murah dan memberi informasi untuk memantau kredit."
+  sources: [{doc: ar-bni-2025, page: 247}, {doc: ar-bni-2025, page: 371}, {doc: ar-bri-2025, page: 268}]
+
+- id: cof-merchant-activity
+  action: "Pantau transaksi merchant EDC/QRIS binaan unit dan kunjungi merchant yang transaksinya menurun untuk menanyakan kendala layanan."
+  type: monitoring
+  metrics: [cof, dpk]
+  pattern: "dpk worsening + cof worsening"
+  office_types: [CABANG, KCP, UNIT, "KANTOR KAS"]
+  rationale: "Bank menjaga agar transaksi nasabah tetap berputar di rekeningnya dengan meningkatkan produktivitas merchant EDC dan QRIS serta memperkuat alat pemantauannya."
+  sources: [{doc: ar-bri-2025, page: 263}]
+
+- id: cof-mix-driver-check
+  action: "Saat CoF naik, rinci kenaikannya per jenis dana (giro, tabungan, deposito) dan per nasabah besar untuk menemukan sumbernya."
+  type: review
+  metrics: [cof]
+  pattern: "cof worsening"
+  office_types: [CABANG, KCP, UNIT, "KANTOR KAS"]
+  rationale: "Biaya dana tiap jenis simpanan sangat berbeda: biaya deposito jauh di atas giro dan tabungan, sehingga komposisi dana menentukan biaya dana total."
+  sources: [{doc: ar-bca-2025, page: 209}]
+  
+- id: dpk-funding-officer-productivity
+  action: "Pantau produktivitas petugas pemasar dana: kunjungan nasabah, rekening transaksi yang aktif, dan saldo rata-rata yang dikelola masing-masing."
+  type: sdm
+  metrics: [dpk, cof]
+  pattern: "dpk worsening"
+  office_types: [CABANG, KCP, UNIT, "KANTOR KAS"]
+  rationale: "Strategi pendanaan ritel menekankan penguatan kemampuan dan produktivitas tenaga penjual; kinerja RM dipantau sampai level portofolio dan rekening."
+  sources: [{doc: ar-bri-2025, page: 264}, {doc: ar-bni-2025, page: 263}]
+
+- id: dpk-closed-loop-value-chain
+  action: "Petakan pemasok, pembeli dan karyawan debitur utama unit, lalu ajak mereka bertransaksi melalui rekening di unit agar dana tetap berputar di bank."
+  type: proses
+  metrics: [dpk, cof, kredit]
+  pattern: "dpk worsening + kredit improving"
+  office_types: [CABANG, KCP, UNIT]
+  rationale: "Dana murah diperkuat lewat transaksi tertutup (closed-loop) dalam rantai nilai dan ekosistem nasabah wholesale."
+  sources: [{doc: ar-bni-2025, page: 247}, {doc: ar-bni-2025, page: 266}]
+
+- id: dpk-kredit-balance
+  action: "Bandingkan pertumbuhan kredit dengan pertumbuhan DPK unit; bila kredit tumbuh jauh lebih cepat, laporkan ke kantor wilayah beserta rencana penghimpunan dananya."
+  type: eskalasi
+  metrics: [dpk, kredit]
+  pattern: "kredit improving + dpk worsening"
+  office_types: [CABANG, KCP, UNIT]
+  rationale: "Keseimbangan pertumbuhan kredit dan DPK menjaga rasio kredit terhadap DPK tetap sehat dan di bawah batas pemicu."
+  sources: [{doc: ar-bca-2025, page: 200}, {doc: ar-bri-2025, page: 322}]
+
+- id: dpk-corporate-cashflow-plan
+  action: "Minta rencana penarikan dan penempatan dana dari nasabah korporasi bersaldo besar agar unit bisa memproyeksikan kebutuhan likuiditasnya."
+  type: proses
+  metrics: [dpk, cof]
+  pattern: "dpk warning"
+  office_types: [CABANG, KCP, UNIT, "KANTOR KAS"]
+  rationale: "Kecukupan likuiditas dipantau lewat proyeksi arus kas yang memperhitungkan perilaku nasabah."
+  sources: [{doc: ar-bca-2025, page: 168}, {doc: seojk-34-2016-lamp1, page: 62}]
+
+- id: kredit-business-center-mapping
+  action: "Petakan sentra usaha dan kawasan bisnis potensial di wilayah UKO serta jaringan bank pesaing di sana, lalu prioritaskan kunjungan RM ke sentra tersebut."
+  type: proses
+  metrics: [kredit, dpk]
+  pattern: "kredit worsening + dpk worsening"
+  office_types: [CABANG, KCP, UNIT]
+  rationale: "Produktivitas outlet ditingkatkan dengan memetakan sentra dan kawasan bisnis potensial, memperhatikan karakter ekonomi wilayah dan kehadiran jaringan pesaing."
+  sources: [{doc: ar-bni-2025, page: 247}, {doc: ar-bni-2025, page: 68}]
+
+- id: kredit-target-sector-selection
+  action: "Tetapkan sektor sasaran kredit unit berdasarkan pertumbuhan dan NPL sektor di wilayah; kurangi penyaluran baru ke sektor yang NPL-nya naik."
+  type: review
+  metrics: [kredit, npl_ratio]
+  pattern: "kredit improving + npl_ratio worsening"
+  office_types: [CABANG, KCP, UNIT]
+  rationale: "Sektor sasaran tiap wilayah dipilih dengan mengevaluasi pertumbuhan sektor, NPL dan peringkat risiko; ekspansi difokuskan pada industri prospektif."
+  sources: [{doc: ar-bni-2025, page: 263}, {doc: ar-bni-2025, page: 371}]
+
+- id: kredit-pipeline-prescreen
+  action: "Pantau pipeline calon debitur unit per tahap (prospek, pre-screening, analisis, putusan) dan tindak lanjuti yang tertahan."
+  type: monitoring
+  metrics: [kredit]
+  pattern: "kredit stable"
+  office_types: [CABANG, KCP, UNIT]
+  rationale: "Pemantauan aktivitas bisnis dan pipeline lewat alat RM mendorong produktivitas, kualitas prospek dan percepatan pipeline; pre-screening dilakukan sejak awal."
+  sources: [{doc: ar-bni-2025, page: 263}, {doc: ar-bni-2025, page: 371}]
+
+- id: kredit-rac-check
+  action: "Pastikan setiap usulan kredit baru memenuhi Risk Acceptance Criteria dan hasil credit scoring; catat pengecualian beserta pejabat yang menyetujuinya."
+  type: proses
+  metrics: [kredit, coc, npl_ratio]
+  pattern: "kredit improving + coc worsening"
+  office_types: [CABANG, KCP, UNIT]
+  rationale: "Ekspansi kredit dijalankan disiplin sesuai Risk Acceptance Criteria dan credit scoring yang lebih menyeluruh."
+  sources: [{doc: ar-bni-2025, page: 68}, {doc: ar-bni-2025, page: 371}]
+
+- id: kredit-runoff-vs-new-booking
+  action: "Bila kredit unit turun, pisahkan penyebabnya antara pelunasan dan pencairan baru, dan catat alasan debitur yang melunasi lebih cepat."
+  type: review
+  metrics: [kredit]
+  pattern: "kredit worsening"
+  office_types: [CABANG, KCP, UNIT]
+  rationale: "Portofolio bisa turun karena pelunasan (run-off) lebih tinggi dari pencairan baru; data historis pelunasan dipercepat dipakai bank untuk mengestimasi risikonya."
+  sources: [{doc: ar-bca-2025, page: 203}, {doc: ar-bca-2025, page: 162}]
+
+- id: kredit-value-chain-prospects
+  action: "Untuk debitur utama yang lancar, petakan pemasok dan distributor utamanya sebagai calon debitur dengan struktur fasilitas dan pemantauan yang ketat."
+  type: review
+  metrics: [kredit]
+  pattern: "kredit worsening"
+  office_types: [CABANG, KCP, UNIT]
+  rationale: "Pembiayaan rantai pasok mencakup pemasok dan distributor utama anchor, dengan struktur fasilitas terkendali, pemantauan ketat dan data transaksi sebagai dasar penilaian risiko."
+  sources: [{doc: ar-bni-2025, page: 371}, {doc: ar-bni-2025, page: 68}]
+
+- id: coc-lar-monitoring
+  action: "Pantau loan at risk unit (Kol-2, kredit restrukturisasi dan NPL) secara bersama, bukan NPL saja, dan bahas debitur penyumbang terbesarnya."
+  type: monitoring
+  metrics: [coc, kol2_ratio, npl_ratio]
+  pattern: "coc worsening + npl_ratio stable"
+  office_types: [CABANG, KCP, UNIT]
+  rationale: "Loan at Risk dipantau dan ditangani secara proaktif; kualitas kredit diukur juga dengan rasio LaR, bukan NPL saja."
+  sources: [{doc: ar-bni-2025, page: 370}, {doc: ar-bri-2025, page: 652}]
+
+- id: coc-collateral-downsize
+  action: "Untuk debitur yang kemampuan bayarnya turun tetapi kooperatif, sepakati dengan debitur penjualan sebagian agunan agar fasilitasnya sesuai kemampuannya."
+  type: eskalasi
+  metrics: [coc, npl_ratio, ckpn]
+  pattern: "npl_ratio worsening + ckpn worsening"
+  office_types: [CABANG, KCP, UNIT]
+  rationale: "Salah satu upaya penyelamatan kredit adalah menjual agunan untuk mengecilkan fasilitas agar sesuai kemampuan debitur."
+  sources: [{doc: ar-bni-2025, page: 370}]
+
+- id: npl-settlement-path
+  action: "Untuk debitur NPL yang tidak lagi prospektif, pilih jalur penyelesaian (penjualan agunan, penagihan ke penjamin, jalur hukum) dan ajukan ke pemutus."
+  type: eskalasi
+  metrics: [npl_ratio, coc]
+  pattern: "npl_ratio critical"
+  office_types: [CABANG, KCP, UNIT]
+  rationale: "Debitur tanpa prospek atau kemampuan bayar diselesaikan lewat penjualan agunan, investor strategis, atau jalur hukum termasuk penagihan kepada penjamin."
+  sources: [{doc: ar-bni-2025, page: 370}]
+
+- id: kol2-external-shock-watch
+  action: "Identifikasi debitur unit yang usahanya terdampak kejadian eksternal (bencana, anjloknya harga komoditas) dan masukkan ke pemantauan khusus."
+  type: monitoring
+  metrics: [kol2_ratio, npl_ratio, coc]
+  pattern: "kol2_ratio worsening + coc worsening"
+  office_types: [CABANG, KCP, UNIT]
+  rationale: "Bank memantau perkembangan geopolitik, bencana alam dan fluktuasi harga komoditas serta memitigasi risiko debitur yang kinerjanya berpotensi terdampak."
+  sources: [{doc: ar-bni-2025, page: 371}]
+
+- id: cir-spend-prioritization
+  action: "Saat CIR memburuk, prioritaskan pengeluaran unit pada pos yang langsung mendukung layanan dan bisnis, dan tunda pos lainnya."
+  type: review
+  metrics: [cir, bopo]
+  pattern: "cir worsening + bopo worsening"
+  office_types: [CABANG, KCP, UNIT, "KANTOR KAS"]
+  rationale: "Pengeluaran biaya diprioritaskan pada aspek yang meningkatkan layanan nasabah, daya saing, efisiensi operasional dan pertumbuhan bisnis."
+  sources: [{doc: ar-bca-2025, page: 210}]
+
+- id: cir-digital-migration
+  action: "Arahkan nasabah dengan transaksi rutin (setoran, transfer, cek saldo) dari teller ke kanal digital atau agen, dan pantau porsinya."
+  type: proses
+  metrics: [cir, bopo]
+  pattern: "cir worsening"
+  office_types: [CABANG, KCP, UNIT, "KANTOR KAS"]
+  rationale: "Efisiensi operasional dicapai lewat penyederhanaan proses bisnis dan digitalisasi; proses outlet dirampingkan melalui digitalisasi dan integrasi online-offline."
+  sources: [{doc: ar-bri-2025, page: 343}, {doc: ar-bni-2025, page: 247}]
+
+- id: cir-opex-vs-volume
+  action: "Bandingkan pertumbuhan biaya operasional unit dengan pertumbuhan volume bisnisnya (DPK, kredit) dan laporkan pos biaya yang tidak sejalan."
+  type: review
+  metrics: [cir, bopo, dpk]
+  pattern: "cir worsening + dpk worsening"
+  office_types: [CABANG, KCP, UNIT, "KANTOR KAS"]
+  rationale: "Rasio biaya operasional terhadap aset dijaga stabil dengan mengalokasikan biaya ke aktivitas bisnis yang tepat."
+  sources: [{doc: ar-bri-2025, page: 330}]
+
+- id: bopo-provision-split
+  action: "Bila BOPO naik bersamaan dengan beban CKPN, pisahkan kenaikan dari pencadangan dan dari biaya operasional, lalu tangani masing-masing."
+  type: review
+  metrics: [bopo, ckpn]
+  pattern: "bopo worsening + ckpn worsening"
+  office_types: [CABANG, KCP, UNIT]
+  rationale: "Beban pencadangan termasuk beban operasional yang terkait kualitas kredit dan bergerak seiring proses perbaikan kualitas aset."
+  sources: [{doc: ar-bri-2025, page: 330}]
+
+- id: kol2-migration-check
+  action: "Bila Kol-2 turun tetapi NPL naik, cek apakah debitur Kol-2 berpindah ke NPL dan bukan membaik; laporkan daftar debitur yang turun kolektibilitasnya."
+  type: monitoring
+  metrics: [kol2_ratio, npl_ratio]
+  pattern: "kol2_ratio improving + npl_ratio worsening"
+  office_types: [CABANG, KCP, UNIT]
+  rationale: "Penurunan kualitas (downgrade) dikendalikan sejak penagihan dini, dan perpindahan neto ke kredit berisiko dipantau sebagai target kualitas kredit."
+  sources: [{doc: ar-bri-2025, page: 244}, {doc: ar-bri-2025, page: 652}]
+
+- id: kredit-officer-productivity
+  action: "Pantau produktivitas tiap mantri/RM kredit: jumlah debitur kelolaan, rata-rata plafon dan kualitas portofolionya, lalu bahas yang tertinggal di rapat unit."
+  type: sdm
+  metrics: [kredit, npl_ratio]
+  pattern: "kredit worsening + npl_ratio stable"
+  office_types: [CABANG, KCP, UNIT]
+  rationale: "Produktivitas mantri dioptimalkan dengan rasio pengelolaan dan ukuran pinjaman yang sehat; kinerja RM dipantau sampai level portofolio dan rekening."
+  sources: [{doc: ar-bri-2025, page: 244}, {doc: ar-bni-2025, page: 263}]
+
+- id: kol2-limit-freeze-review
+  action: "Bila kualitas debitur turun, ajukan pembekuan sementara sisa limit yang belum ditarik, kaji ulang risikonya, dan nilai perlunya tambahan agunan."
+  type: eskalasi
+  metrics: [kol2_ratio, ckpn, kredit]
+  pattern: "kol2_ratio worsening + ckpn worsening"
+  office_types: [CABANG, KCP, UNIT]
+  rationale: "Saat peringkat kredit debitur turun, limit dibekukan sementara untuk kajian risiko yang lebih dalam; mitigasinya dapat berupa penambahan nilai agunan."
+  sources: [{doc: ar-bni-2025, page: 622}]
+
+- id: cof-inactive-account-contact
+  action: "Pantau rekening giro dan tabungan yang menjadi tidak aktif, beri tahu nasabahnya sesuai ketentuan, dan tanyakan kendalanya sebelum rekening menjadi dorman."
+  type: proses
+  metrics: [cof, dpk]
+  pattern: "dpk worsening + cof stable"
+  office_types: [CABANG, KCP, UNIT, "KANTOR KAS"]
+  rationale: "POJK 24/2025 mewajibkan bank mengklasifikasikan rekening aktif, tidak aktif dan dorman serta memberi tahu nasabah bila rekeningnya menjadi tidak aktif."
+  sources: [{doc: ar-bri-2025, page: 502}, {doc: ar-bni-2025, page: 430}]
+
+- id: cir-outlet-format-review
+  action: "Bila CIR melewati batas, usulkan ke kantor wilayah penyesuaian format, jam layanan atau lokasi outlet yang transaksinya rendah."
+  type: eskalasi
+  metrics: [cir, bopo]
+  pattern: "cir warning"
+  office_types: [CABANG, KCP, UNIT, "KANTOR KAS"]
+  rationale: "Jaringan distribusi dioptimalkan lewat relokasi outlet ke area berpotensi tinggi dan penyesuaian layanan cabang; transformasi outlet memperhatikan karakter ekonomi wilayah."
+  sources: [{doc: ar-bri-2025, page: 63}, {doc: ar-bni-2025, page: 247}]
+
+- id: cir-resource-efficiency
+  action: "Terapkan penghematan listrik, kertas dan bahan habis pakai di unit, misalnya dokumen digital dan pengaturan AC, lalu pantau biayanya."
+  type: proses
+  metrics: [bopo, cir]
+  pattern: "bopo worsening"
+  office_types: [CABANG, KCP, UNIT, "KANTOR KAS"]
+  rationale: "Jejak operasional dikelola lewat efisiensi energi, digitalisasi proses, pengelolaan limbah dan penggunaan sumber daya yang bertanggung jawab."
+  sources: [{doc: ar-bni-2025, page: 1223}, {doc: ar-bri-2025, page: 295}]
+
+- id: cof-institution-account-service
+  action: "Petakan instansi pemerintah, sekolah dan kampus yang rekening operasionalnya di unit, pantau saldo rata-ratanya, dan jaga layanan kepada bendaharanya."
+  type: monitoring
+  metrics: [cof, dpk]
+  pattern: "cof warning"
+  office_types: [CABANG, KCP, UNIT, "KANTOR KAS"]
+  rationale: "Dana murah dari instansi dihimpun lewat transaksi operasional kementerian, lembaga dan universitas dalam ekosistem transaksi tertutup."
+  sources: [{doc: ar-bni-2025, page: 258}, {doc: ar-bni-2025, page: 259}]
+
+- id: cof-agent-activity
+  action: "Pantau transaksi dan saldo agen laku pandai binaan unit, dan kunjungi agen yang aktivitasnya menurun untuk menanyakan kendalanya."
+  type: monitoring
+  metrics: [cof, dpk, cir]
+  pattern: "cof worsening + cir worsening"
+  office_types: [CABANG, KCP, UNIT, "KANTOR KAS"]
+  rationale: "Agen laku pandai menambah dana murah dan memperluas layanan; optimalisasi agen menjadi bagian strategi bisnis mikro."
+  sources: [{doc: ar-bri-2025, page: 249}, {doc: ar-bri-2025, page: 244}]
+
