@@ -1,0 +1,12 @@
+# LoRA fine-tuning and evaluation of the LLM summary model (scripts/train_lora.py, scripts/evaluate_llm.py,
+# scripts/finetune/). Not used by Docker or CI; install on the GPU machine in its own venv.
+# Install PyTorch first for that machine's CUDA (https://pytorch.org/get-started/locally/), e.g.
+#   pip install torch==2.4.1 --index-url https://download.pytorch.org/whl/cu121
+# On a laptop without a GPU the CPU build is enough to check the pipeline with Qwen/Qwen2.5-0.5B-Instruct:
+#   pip install torch==2.4.1 --index-url https://download.pytorch.org/whl/cpu
+-r requirements-llm.txt
+transformers==4.46.3
+peft==0.13.2
+accelerate==1.1.1
+# 4-bit QLoRA (--quantize-4bit), CUDA on Linux only
+bitsandbytes==0.44.1; sys_platform == "linux"

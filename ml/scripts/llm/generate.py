@@ -31,10 +31,13 @@ def parse(text: str):
         return error
 
 
-def generate(payload: dict, client: Client, attempts: int = MAX_ATTEMPTS, fallback: bool = True) -> Result:
+def generate(
+    payload: dict, client: Client, attempts: int = MAX_ATTEMPTS, fallback: bool = True, few_shot: bool = True
+) -> Result:
     """Asks `client` up to `attempts` times; each retry shows the model its rejected answer and the errors.
 
     A server error (OllamaError) is not retried here: it would fail again for every UKO, so it propagates.
+    `few_shot=False` leaves the worked example out of the prompt, as for a fine-tuned model.
     Raises ValueError when every attempt is invalid and `fallback` is off.
     """
     view = llm_view(payload)
@@ -42,7 +45,8 @@ def generate(payload: dict, client: Client, attempts: int = MAX_ATTEMPTS, fallba
     history: list[list[str]] = []
     previous: str | None = None
     for attempt in range(1, attempts + 1):
-        text = client.chat(build_messages(view, previous, history[-1] if history else None), schema, payload)
+        messages = build_messages(view, previous, history[-1] if history else None, few_shot=few_shot)
+        text = client.chat(messages, schema, payload)
         answer = parse(text)
         output, errors = (None, [f"JSON tidak valid: {answer}"]) if isinstance(answer, Exception)             else read_answer(answer, payload)
         if not errors:

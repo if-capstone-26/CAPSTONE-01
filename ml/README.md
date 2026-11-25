@@ -315,6 +315,32 @@ python ml/scripts/build_finetune_dataset.py --ews-alerts ml/reports/ews_alerts.j
 Writes `train.jsonl`, `val.jsonl`, `test.jsonl` (`{"messages": [...], "meta": {...}}` per line) and
 `stats.json` (counts, dates, attempts, most used recommendations) to `ml/finetune/data/`, which is not committed.
 
+**Fine-tuning and evaluation** (`scripts/finetune/`, `scripts/train_lora.py`, `llm/evaluation.py`,
+`scripts/evaluate_llm.py`). A LoRA adapter on every attention and MLP projection of Qwen 2.5 7B Instruct (r 16,
+alpha 32, 2 epochs, learning rate 2e-4, effective batch 8), trained with the loss on the answer only: the prompt is
+rendered by the model's own chat template exactly as at inference, and examples longer than `--max-length`
+(8 192 tokens) are skipped, never cut. `--quantize-4bit` (QLoRA) fits the 7B model in about 16–24 GB of GPU
+memory; check the whole pipeline first on any machine with the 0.5B model. The adapter, tokenizer and
+`train_meta.json` (settings, data counts, losses, device, time) go to `ml/finetune/adapter/`, not committed.
+The evaluation answers a split again through `generate` (same validator, retries and inputs as production; inputs
+are rebuilt and must equal the stored prompts) and reports, per client: valid on the first attempt, valid within 3
+attempts (the rest would fall back to the template), recommendations copied from the playbook candidates, overlap
+with the dataset's recommendations, the same priority-1 recommendation, and seconds per example.
+
+```bash
+# GPU machine, own venv: PyTorch for its CUDA first (see the file), then
+pip install -r ml/requirements-finetune.txt
+python ml/scripts/train_lora.py --base-model Qwen/Qwen2.5-0.5B-Instruct --limit 4 --max-steps 2   # pipeline check
+python ml/scripts/train_lora.py --quantize-4bit                                                  # Qwen 2.5 7B
+python ml/scripts/evaluate_llm.py --provider ollama --ews-alerts ml/reports/ews_alerts.json        # base, few-shot
+python ml/scripts/evaluate_llm.py --provider hf --adapter ml/finetune/adapter --no-few-shot     --ews-alerts ml/reports/ews_alerts.json                                                      # fine-tuned
+```
+
+Results go to `ml/finetune/eval/<client>-<split>.json` (summary plus every judged example). The template scores
+full marks by construction (it is the teacher); the comparison that matters is base Qwen against the fine-tuned
+adapter on the test UKO. The Transformers client decodes greedily without the JSON schema, so a malformed answer
+counts against the model; serving the adapter in Ollama (merge, convert to GGUF, Modelfile) is a later step.
+
 **Model choice.** Candidates compared for Indonesian quality, cost, structured output and where data goes:
 
 | Candidate | Indonesian | Cost | Structured output | Data / deployment |
@@ -392,13 +418,22 @@ scripts/llm/
 ├── consistency.py         # numbers used correctly: median comparison, limits, MoM / YTD
 ├── generate.py            # ask -> validate -> retry -> template fallback
 ├── ingest.py              # backend /api/ingest/runs payload
-└── finetune.py            # fine-tuning dataset: chat examples per UKO and date, split by UKO
+├── finetune.py            # fine-tuning dataset: chat examples per UKO and date, split by UKO
+└── evaluation.py          # a model on a dataset split: validator pass rate, agreement with the dataset
+scripts/finetune/          # LoRA training (needs requirements-finetune.txt; not in Docker)
+├── config.py              # training settings
+├── data.py                # chat examples -> token ids, loss on the answer only
+├── train.py               # model + LoRA adapter + Trainer, saved adapter
+└── hf_client.py           # Transformers model (+ adapter) as an llm Client, for evaluation
 scripts/run_llm.py         # CLI: build inputs, generate, write, post
 scripts/build_finetune_dataset.py # CLI: train / val / test JSONL for fine-tuning
+scripts/train_lora.py      # CLI: train the LoRA adapter
+scripts/evaluate_llm.py    # CLI: evaluate a model on a split
 scripts/post_clustering.py # CLI: assign with the committed model + post to the backend
 notebooks/eda.ipynb
 tests/test_datagen.py, tests/test_ews.py, tests/test_ews_thresholds.py, tests/test_eda.py, tests/test_clustering.py,
-tests/test_clustering_validation.py, tests/test_post_clustering.py, tests/test_llm.py, tests/test_llm_finetune.py
+tests/test_clustering_validation.py, tests/test_post_clustering.py, tests/test_llm.py, tests/test_llm_finetune.py,
+tests/test_finetune.py
 ```
 
 The CI job `ML unit tests (EWS thresholds)` runs the whole `ml/tests` suite on every pull request and on
