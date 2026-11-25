@@ -4,3 +4,4 @@
 
 # Staging deployment secrets (keep the .example file tracked)
 infrastructure/staging/.env.staging
+ml/corpus/raw/

@@ -16,6 +16,7 @@ from datagen import config as cfg  # noqa: E402
 from datagen.bank_calendar import build_calendar, spread_over_windows  # noqa: E402
 from datagen.finance import amortise, safe_ratio, ytd_cumsum  # noqa: E402
 from datagen.hierarchy import build_hierarchy, office_groups  # noqa: E402
+from datagen.layout import key_only, to_long, to_wide, with_office_meta  # noqa: E402
 from datagen.loan import monthly_allowance_charge  # noqa: E402
 from datagen.rates import bi_rate_path, smooth_toward  # noqa: E402
 from datagen.scenarios import SCENARIOS, logistic_path  # noqa: E402
@@ -158,13 +159,62 @@ class DatasetTest(unittest.TestCase):
 
     def test_inapplicable_ratios_are_nan_in_csv(self):
         ratio = self.tables["ratio/rasio_keuangan_harian.csv"]
-        kk_coc = ratio[(ratio["TIPE KANTOR"] == cfg.KANTOR_KAS) & (ratio["INDIKATOR_RASIO"] == "COC (%)")]
-        self.assertTrue(kk_coc.iloc[:, -1].isna().all())
+        profile = self.tables[cfg.PROFILE_TABLE]
+        kantor_kas = profile.loc[profile["TIPE KANTOR"] == cfg.KANTOR_KAS, cfg.OFFICE_KEY]
+        kk_coc = ratio[ratio[cfg.OFFICE_KEY].isin(kantor_kas) & (ratio["INDIKATOR_RASIO"] == "COC (%)")]
+        self.assertGreater(len(kk_coc), 0)
+        self.assertTrue(kk_coc[cfg.VALUE_COL].isna().all())
+
+    def test_daily_tables_are_long_with_one_row_per_series_and_day(self):
+        days = build_calendar().labels
+        for path, table in self.tables.items():
+            if path == cfg.PROFILE_TABLE:
+                continue
+            self.assertEqual(list(table.columns[-2:]), [cfg.DATE_COL, cfg.VALUE_COL], path)
+            self.assertFalse(any(str(c).startswith("20") for c in table.columns), path)
+            self.assertEqual(len(table) % len(days), 0, path)
+            self.assertEqual(list(table[cfg.DATE_COL].iloc[: len(days)]), days, path)
+        self.assertEqual(list(self.tables["dpk/dpk_tabungan_harian.csv"].columns), [cfg.OFFICE_KEY, cfg.DATE_COL, cfg.VALUE_COL])
+        self.assertEqual(
+            list(self.tables["ratio/rasio_keuangan_harian.csv"].columns),
+            [cfg.OFFICE_KEY, "INDIKATOR_RASIO", cfg.DATE_COL, cfg.VALUE_COL],
+        )
+        self.assertEqual(list(self.tables["rates/suku_bunga_harian.csv"].columns), ["INDIKATOR", cfg.DATE_COL, cfg.VALUE_COL])
+
+
+    def test_profile_is_the_lookup_for_office_metadata(self):
+        tables = self.tables
+        profile = tables[cfg.PROFILE_TABLE]
+        self.assertEqual(list(profile.columns[: len(cfg.META_COLS)]), cfg.META_COLS)
+        self.assertFalse(profile[cfg.OFFICE_KEY].duplicated().any())
+        wide = with_office_meta(to_wide(tables["loan/loan_os_total_harian.csv"]), profile)
+        self.assertEqual(list(wide.columns[: len(cfg.META_COLS)]), cfg.META_COLS)
+        self.assertFalse(wide[cfg.META_COLS].isna().any().any())
 
     def test_all_validation_checks_pass(self):
         result = validate(self.tables, build_calendar())
         failed = [f"{c.name}: {c.detail}" for c in result.checks if not c.passed]
         self.assertEqual(failed, [])
+
+
+class LayoutTest(unittest.TestCase):
+    def test_long_and_wide_round_trip_keep_order_and_missing_values(self):
+        wide = pd.DataFrame(
+            {"Kode uker": ["9", "1"], "IND": ["x", "y"], "2025-01-01": [1.5, np.nan], "2025-01-02": [2.5, 4.0]}
+        )
+        long = to_long(wide)
+        self.assertEqual(list(long.columns), ["Kode uker", "IND", cfg.DATE_COL, cfg.VALUE_COL])
+        self.assertEqual(list(long["Kode uker"]), ["9", "9", "1", "1"])
+        self.assertEqual(list(long[cfg.DATE_COL]), ["2025-01-01", "2025-01-02"] * 2)
+        pd.testing.assert_frame_equal(to_wide(long), wide)
+
+    def test_key_only_keeps_the_office_code_and_indicator(self):
+        wide = pd.DataFrame({"Kode uker": ["1"], "NAMA_UKER": ["a"], "IND": ["x"], "2025-01-01": [1]})
+        self.assertEqual(list(key_only(wide).columns), ["Kode uker", "IND", "2025-01-01"])
+
+    def test_to_wide_leaves_tables_without_dates_alone(self):
+        profile = pd.DataFrame({"Kode uker": ["1"], "SKENARIO": ["sehat"]})
+        self.assertIs(to_wide(profile), profile)
 
 
 if __name__ == "__main__":

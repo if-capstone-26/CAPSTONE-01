@@ -1,4 +1,5 @@
-"""Writes the Markdown report: method, choice of k, cluster profiles and the scenario evaluation."""
+"""Writes the Markdown report: method, choice of k, cluster profiles and, when the data has the SKENARIO
+ground truth, the scenario evaluation."""
 
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ from .config import (
     MIN_ANOMALY_GROUP,
     NON_LENDING_TYPES,
     RECENT_DAYS,
+    SCENARIO_COLUMN,
     SCORE_CAP,
     YEAR_LAG,
 )
@@ -125,14 +127,59 @@ def office_type_table(rows: pd.DataFrame) -> pd.DataFrame:
     return pd.crosstab(rows["tipe"].rename("Tipe kantor"), rows["cluster_id"].rename("Klaster")).reset_index()
 
 
-def write_report(path: Path, model: ClusterModel, rows: pd.DataFrame, scenario: pd.Series) -> None:
-    """Writes the clustering report as Markdown."""
-    chosen = next(row for row in model.k_selection if row["k"] == model.k)
-    scores = agreement(scenario.reindex(rows.index), rows["cluster_id"])
+NO_SCENARIO_TEXT = (
+    f"Data tidak memiliki kolom `{SCENARIO_COLUMN}` (ground truth skenario) di `meta/uko_profile.csv`, atau "
+    "kolomnya kosong, sehingga evaluasi terhadap skenario tidak dibuat."
+)
+
+
+def partial_text(labelled: int, offices: int) -> str:
+    return (
+        f"Hanya {labelled} dari {offices} UKO yang memiliki `{SCENARIO_COLUMN}`; evaluasi di bawah memakai UKO "
+        "tersebut."
+    )
+
+
+def partial_scenario_lines(labelled: int, offices: int) -> list[str]:
+    """A note when only some offices have a scenario; nothing when all have one."""
+    return [partial_text(labelled, offices), ""] if labelled < offices else []
+
+
+def scenario_section(model: ClusterModel, rows: pd.DataFrame, scenario: pd.Series) -> list[str]:
+    """Report lines comparing the clusters with the ground-truth scenarios (`scenario` holds only the offices that
+    have one, see `evaluate.scenario_labels`)."""
+    scores = agreement(scenario, rows["cluster_id"])
     detected = detection(model, scenario, rows)
     for column in ("Terdeteksi lewat klaster", "Terdeteksi lewat skor UKO"):
         detected[column] = detected[column].map(lambda v: percent(v, 0))
-    table = crosstab(scenario.reindex(rows.index), rows["cluster_id"]).reset_index()
+    table = crosstab(scenario, rows["cluster_id"]).reset_index()
+    return [
+        "## Evaluasi terhadap skenario",
+        "",
+        *partial_scenario_lines(len(scenario), len(rows)),
+        f"Adjusted Rand index **{number(scores['ari'], 3)}**, NMI **{number(scores['nmi'], 3)}**. Nilai ini wajar "
+        "di bawah 1: skenario `pemulihan` sudah pulih di akhir data (fitur hanya melihat kondisi terkini), "
+        "`korporat_volatil` adalah volatilitas harian yang tidak diukur oleh fitur level, `tumbuh_agresif` saat ini "
+        "terutama terlihat sebagai kredit yang tumbuh cepat (arah baik) dengan CoC yang baru sedikit naik, dan "
+        "sebagian kantor berskenario mendapat parameter acak yang ringan. "
+        "Ukuran yang lebih relevan adalah apakah anomali yang ditanam ikut muncul:",
+        "",
+        markdown_table(detected),
+        "",
+        "\"Lewat skor UKO\" memakai ambang 1σ per metrik, sehingga sebagian UKO `sehat` ikut punya satu skor ≥ 1. "
+        "Klaster menyaring itu: UKO hanya masuk klaster anomali bila pola skornya mirip anggota klaster tersebut.",
+        "",
+        "Jumlah UKO per skenario dan klaster:",
+        "",
+        markdown_table(table),
+        "",
+    ]
+
+
+def write_report(path: Path, model: ClusterModel, rows: pd.DataFrame, scenario: pd.Series | None = None) -> None:
+    """Writes the clustering report as Markdown. Without `scenario` (data with no or a blank SKENARIO column) the
+    scenario evaluation is replaced by one sentence saying so; every other section is the same."""
+    chosen = next(row for row in model.k_selection if row["k"] == model.k)
 
     lines = [
         "# Evaluasi Anomaly Clustering UKO",
@@ -167,11 +214,17 @@ def write_report(path: Path, model: ClusterModel, rows: pd.DataFrame, scenario: 
         )
         + " Pusat yang semua skornya < 1 digabung menjadi satu klaster \"Normal\" (id 0); pusat lain menjadi "
         "klaster anomali, diurutkan dari yang paling ringan ke yang paling berat. Penempatan UKO selalu lewat "
-        "pusat terdekat, sehingga jumlah anggota di model JSON sama dengan CSV.",
+        "`predict`, sehingga jumlah anggota di model JSON sama dengan CSV: pusat terdekat, kecuali klaster itu "
+        "tidak menyebut satu pun metrik critical (skor ≥ 2) UKO tersebut (Normal tidak menyebut apa pun). UKO "
+        "seperti itu dipindah ke klaster anomali terdekat yang menyebut metrik critical terparahnya (lalu "
+        "berikutnya), atau ke klaster anomali terdekat bila tidak ada, sehingga UKO critical tidak pernah "
+        "berlabel Normal walau anomalinya terlalu jarang untuk punya klaster sendiri (#101).",
         "4. **Label (rules).** Klaster anomali dinamai dari maksimal 3 metrik dengan skor pusat ≥ 1 "
         "(mis. \"CIR tinggi, BOPO tinggi\"). Urgensi klaster = level skor pusat tertingginya.",
         "",
-        "Skenario di `meta/uko_profile.csv` hanya dipakai untuk evaluasi di bawah, tidak pernah menjadi input.",
+        "Skenario di `meta/uko_profile.csv` hanya dipakai untuk evaluasi di bawah, tidak pernah menjadi input."
+        if scenario is not None
+        else NO_SCENARIO_TEXT,
         "",
         markdown_table(method_table()),
         "",
@@ -193,24 +246,8 @@ def write_report(path: Path, model: ClusterModel, rows: pd.DataFrame, scenario: 
         "",
         markdown_table(office_type_table(rows)),
         "",
-        "## Evaluasi terhadap skenario",
-        "",
-        f"Adjusted Rand index **{number(scores['ari'], 3)}**, NMI **{number(scores['nmi'], 3)}**. Nilai ini wajar "
-        "di bawah 1: skenario `pemulihan` sudah pulih di akhir data (fitur hanya melihat kondisi terkini), "
-        "`korporat_volatil` adalah volatilitas harian yang tidak diukur oleh fitur level, `tumbuh_agresif` saat ini "
-        "terutama terlihat sebagai kredit yang tumbuh cepat (arah baik) dengan CoC yang baru sedikit naik, dan "
-        "sebagian kantor berskenario mendapat parameter acak yang ringan. "
-        "Ukuran yang lebih relevan adalah apakah anomali yang ditanam ikut muncul:",
-        "",
-        markdown_table(detected),
-        "",
-        "\"Lewat skor UKO\" memakai ambang 1σ per metrik, sehingga sebagian UKO `sehat` ikut punya satu skor ≥ 1. "
-        "Klaster menyaring itu: UKO hanya masuk klaster anomali bila pola skornya mirip anggota klaster tersebut.",
-        "",
-        "Jumlah UKO per skenario dan klaster:",
-        "",
-        markdown_table(table),
-        "",
     ]
+    if scenario is not None:
+        lines += scenario_section(model, rows, scenario)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines), encoding="utf-8")

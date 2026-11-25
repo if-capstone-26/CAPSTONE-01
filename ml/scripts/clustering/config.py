@@ -64,6 +64,8 @@ METRIC_CODES = tuple(m.code for m in METRICS)
 METRIC_BY_CODE = {m.code: m for m in METRICS}
 LENDING_CODES = tuple(m.code for m in METRICS if m.lending_only)
 
+# Optional ground-truth column of meta/uko_profile.csv (synthetic data only); real data has none.
+SCENARIO_COLUMN = "SKENARIO"
 # Scenario -> metrics it is expected to push out of line. Used only to evaluate (ground truth), never as input.
 EXPECTED_ANOMALIES = {
     "sehat": (),

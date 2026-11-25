@@ -14,9 +14,11 @@ the scenario checks are skipped.
 
 from __future__ import annotations
 
+import csv
 import functools
 import json
 import math
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -36,6 +38,7 @@ except ImportError:
     raise unittest.SkipTest("Clustering tests need ml/requirements-clustering.txt")
 
 from clustering.config import (  # noqa: E402
+    ANOMALY_CRITICAL,
     ANOMALY_WARNING,
     EXPECTED_ANOMALIES,
     K_RANGE,
@@ -44,27 +47,28 @@ from clustering.config import (  # noqa: E402
     METRIC_CODES,
     MODEL_VERSION,
     NORMAL_LABEL,
+    SCENARIO_COLUMN,
     SCORE_CAP,
     urgency,
 )
-from clustering.evaluate import agreement, detection  # noqa: E402
+from clustering.evaluate import agreement, detection, scenario_labels  # noqa: E402
 from clustering.features import build_features, first_dates, latest_date, load_series  # noqa: E402
 from clustering.model import ClusterModel, assignments, severity_order, train  # noqa: E402
-from clustering.report import write_report  # noqa: E402
+from clustering.report import NO_SCENARIO_TEXT, partial_text, write_report  # noqa: E402
 from clustering.scoring import flagged_metrics  # noqa: E402
 
 MODEL_PATH = ML_ROOT / "models" / "anomaly_clustering.json"
 ASSIGNMENTS_PATH = ML_ROOT / "reports" / "clustering_assignments.csv"
 REPORT_PATH = ML_ROOT / "reports" / "clustering_evaluation.md"
 RUN_SCRIPT = ML_ROOT / "scripts" / "run_clustering.py"
-SCENARIO_COLUMN = "SKENARIO"
+SCENARIO_COLUMNS = (SCENARIO_COLUMN, "DESKRIPSI_SKENARIO")  # ground truth written by the data generator
 
 # Floats are compared with this tolerance: K-Means inertia differs in the last digits between machines.
 REL_TOL = 1e-6
 ABS_TOL = 1e-6
 
 # Quality gates: baselines for the synthetic ml/data only (its SKENARIO column is planted by the generator), a
-# margin below the values in reports/clustering_evaluation.md (ARI 0.319, NMI 0.449), so a change that makes the
+# margin below the values in reports/clustering_evaluation.md (ARI 0.338, NMI 0.478), so a change that makes the
 # clustering clearly worse fails CI. They say nothing about real data; measure new ones for another dataset.
 # The dataset the gates were measured on (position date, number of UKO). On any other dataset the gated tests
 # skip and say so, since a baseline from one dataset is no target for another.
@@ -78,7 +82,7 @@ MIN_DETECTION_BY_CLUSTER = {
     "sehat": 0.75,  # report: 81%
     "dana_mahal": 0.75,  # 85%
     "dpk_menurun": 0.50,  # 58%
-    "kredit_memburuk": 0.60,  # 70%
+    "kredit_memburuk": 0.60,  # 80%
     "tidak_efisien": 0.90,  # 100%
 }
 MIN_DETECTION_BY_SCORE = {
@@ -103,7 +107,7 @@ def dataset() -> tuple[pd.DataFrame, dict[str, pd.DataFrame], pd.Timestamp]:
 
 
 def has_scenarios() -> bool:
-    return SCENARIO_COLUMN in dataset()[0].columns
+    return scenario_labels(dataset()[0]) is not None
 
 
 def earlier_position_date(days: int = 30) -> pd.Timestamp | None:
@@ -152,6 +156,25 @@ class TrainedModel(unittest.TestCase):
         cls.by_id = {c.id: c for c in cls.model.clusters}
 
 
+def read_assignments(path: Path) -> pd.DataFrame:
+    return pd.read_csv(path, index_col="kode_uker", keep_default_na=False)
+
+
+def assert_assignments_close(test: unittest.TestCase, expected: pd.DataFrame, actual: pd.DataFrame) -> None:
+    """Same offices, columns, clusters and text; numbers within ABS_TOL. "" in a CSV is a missing value."""
+    test.assertEqual(list(expected.columns), list(actual.columns))
+    test.assertEqual(list(expected.index), list(actual.index))
+    for column in ("nama", "tipe", "area", "cluster_label", "cluster_urgency", "urgency", "anomalies"):
+        test.assertEqual(expected[column].astype(str).tolist(), actual[column].astype(str).tolist(), column)
+    test.assertEqual(expected["cluster_id"].tolist(), actual["cluster_id"].tolist())
+    numeric = [c for c in expected.columns if c == "distance" or c.startswith(("value_", "score_"))]
+
+    def as_float(frame: pd.DataFrame) -> np.ndarray:
+        return frame[numeric].replace("", np.nan).astype(float).to_numpy()
+
+    np.testing.assert_allclose(as_float(actual), as_float(expected), rtol=0, atol=ABS_TOL)
+
+
 class CommittedArtifactsTest(TrainedModel):
     """The committed model, assignments and report are exactly what training on ml/data produces today.
 
@@ -164,22 +187,12 @@ class CommittedArtifactsTest(TrainedModel):
         assert_close(self, committed, retrained)
 
     def test_committed_assignments_csv_matches_retraining(self):
-        committed = pd.read_csv(ASSIGNMENTS_PATH, index_col="kode_uker", keep_default_na=False)
-        retrained = self.rows
-        self.assertEqual(list(committed.columns), list(retrained.columns))
-        self.assertEqual(list(committed.index), list(retrained.index))
-        for column in ("nama", "tipe", "area", "cluster_label", "cluster_urgency", "urgency", "anomalies"):
-            self.assertEqual(committed[column].astype(str).tolist(), retrained[column].astype(str).tolist(), column)
-        self.assertEqual(committed["cluster_id"].tolist(), retrained["cluster_id"].tolist())
-        numeric = [c for c in committed.columns if c == "distance" or c.startswith(("value_", "score_"))]
-        expected = committed[numeric].replace("", np.nan).astype(float).to_numpy()
-        np.testing.assert_allclose(retrained[numeric].to_numpy(dtype=float), expected, rtol=0, atol=ABS_TOL)
+        assert_assignments_close(self, read_assignments(ASSIGNMENTS_PATH), self.rows)
 
-    @unittest.skipUnless(has_scenarios(), f"write_report needs a {SCENARIO_COLUMN} column")
     def test_committed_report_matches_retraining(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "report.md"
-            write_report(path, self.model, self.rows, self.profile[SCENARIO_COLUMN])
+            write_report(path, self.model, self.rows, scenario_labels(self.profile))
             self.assertEqual(path.read_text(encoding="utf-8"), REPORT_PATH.read_text(encoding="utf-8"))
 
     def test_committed_model_alone_reproduces_the_committed_assignment(self):
@@ -258,11 +271,35 @@ class ModelRulesTest(TrainedModel):
             self.assertTrue(np.isfinite(reference["median"]), code)
             self.assertGreater(reference["scale"], 0, code)
 
-    def test_each_office_sits_at_its_nearest_centre(self):
+    def test_each_office_sits_at_its_nearest_centre_unless_it_names_none_of_its_critical_metrics(self):
         centres, ids = self.model.center_table()
         distance = np.linalg.norm(self.scores.to_numpy()[:, None, :] - centres[None, :, :], axis=2)
-        np.testing.assert_allclose(self.rows["distance"].to_numpy(), distance.min(axis=1))
-        self.assertEqual(self.assigned.tolist(), ids[distance.argmin(axis=1)].tolist())
+        nearest_id = pd.Series(ids[distance.argmin(axis=1)], index=self.scores.index)
+        critical = {o: flagged_metrics(self.scores.loc[o], ANOMALY_CRITICAL) for o in self.scores.index}
+        moved = pd.Series(
+            [bool(critical[o]) and not set(critical[o]) & set(self.by_id[i].anomalies) for o, i in nearest_id.items()],
+            index=nearest_id.index,
+        )
+        self.assertEqual(self.assigned[~moved].tolist(), nearest_id[~moved].tolist())
+        # A critical metric can only be named when some cluster names it: on another dataset a rare anomaly may
+        # have no cluster, and such an office falls back to the nearest anomaly cluster (see test_clustering.py).
+        named = {code for c in self.model.clusters for code in c.anomalies}
+        for office in self.assigned.index:
+            cluster = self.by_id[self.assigned[office]]
+            if moved[office]:
+                self.assertEqual(cluster.id, self.model.critical_cluster(self.scores.loc[office]), office)
+            if critical[office]:
+                self.assertNotEqual(cluster.id, 0, office)
+            if set(critical[office]) & named:
+                self.assertTrue(set(critical[office]) & set(cluster.anomalies),
+                                f"{office}: {cluster.label} names none of {critical[office]}")
+        own = [min(np.linalg.norm(self.scores.loc[o].to_numpy() - np.array([c[m] for m in self.model.metrics]))
+                   for c in self.by_id[i].centers) for o, i in self.assigned.items()]
+        np.testing.assert_allclose(self.rows["distance"].to_numpy(), own)
+
+    def test_no_critical_office_stays_in_normal(self):
+        critical = self.rows["urgency"] == "critical"
+        self.assertFalse((critical & (self.assigned == 0)).any(), self.rows.index[critical & (self.assigned == 0)].tolist())
 
     def test_cluster_centroid_is_the_mean_score_of_its_members(self):
         for cluster in self.model.clusters:
@@ -340,18 +377,14 @@ class PlantedAnomalyTest(TrainedModel):
                 self.assertTrue((scores.max(axis=1).map(urgency) == "critical").all())
 
     def test_a_worst_case_metric_moves_healthy_offices_to_a_cluster_naming_it(self):
-        # Kredit is left out: see the finding below.
-        for code in ("cir", "coc", "cof", "bopo", "ckpn", "dpk"):
+        for code in METRIC_CODES:
             with self.subTest(metric=code):
                 moved = self.planted(code).map(lambda i: code in self.by_id[i].anomalies)
                 self.assertTrue(moved.all(), f"{(~moved).sum()} of {len(moved)} offices stay elsewhere")
 
-    # SECURITY FINDING (model quality): no cluster names "Kredit turun" alone, so a healthy office whose loans
-    # fall to zero (Kredit score 6, urgency critical) stays in "Normal": 41 of 44 offices in ml/data.
-    # Its own `urgency` / `anomalies` columns do show it; the cluster label does not.
-    # Repro: set features["kredit"] = -inf for a Normal lending office and call model.predict.
-    # Remove expectedFailure once the clustering puts such an office in a cluster that names kredit.
-    @unittest.expectedFailure
+    # Finding #101: no cluster names "Kredit turun" alone, so nearest-centre alone left a healthy office whose
+    # loans fall to zero (Kredit score 6, critical) in "Normal" (41 of 44 offices in ml/data). `predict` now
+    # moves a critical office out of Normal to the nearest cluster naming its worst critical metric.
     def test_finding_loans_falling_to_zero_leave_the_normal_cluster(self):
         moved = self.planted("kredit").map(lambda i: "kredit" in self.by_id[i].anomalies)
         self.assertTrue(moved.all(), f"{(~moved).sum()} of {len(moved)} offices stay in a cluster without kredit")
@@ -370,7 +403,7 @@ class ScenarioQualityTest(TrainedModel):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.scenario = cls.profile[SCENARIO_COLUMN]
+        cls.scenario = scenario_labels(cls.profile)
         cls.scenarios = sorted(cls.scenario.dropna().unique())
 
     def skip_unless_baseline_dataset(self):
@@ -424,7 +457,6 @@ class CommandLineTest(unittest.TestCase):
         base = Path(folder)
         return ["--model", str(base / "m.json"), "--assignments", str(base / "a.csv"), "--report", str(base / "r.md")]
 
-    @unittest.skipUnless(has_scenarios(), f"run_clustering.py writes a report that needs a {SCENARIO_COLUMN} column")
     def test_default_run_writes_strict_json_csv_and_report(self):
         offices = len(dataset()[0])
         with tempfile.TemporaryDirectory() as folder:
@@ -440,7 +472,6 @@ class CommandLineTest(unittest.TestCase):
             self.assertIn(f"{cluster['id']}: {cluster['label']} [{cluster['urgency']}]", result.stdout)
         self.assertTrue(report.startswith("# Evaluasi Anomaly Clustering UKO"))
 
-    @unittest.skipUnless(has_scenarios(), f"run_clustering.py writes a report that needs a {SCENARIO_COLUMN} column")
     def test_fixed_k_and_an_earlier_position_date(self):
         as_of = earlier_position_date()
         if as_of is None:
@@ -452,6 +483,66 @@ class CommandLineTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             model = json.loads((Path(folder) / "m.json").read_text(encoding="utf-8"))
         self.assertEqual((model["k"], model["k_selected_by"], model["as_of"]), (k, "--k", day))
+
+    def run_on_edited_profile(self, edit_profile) -> str:
+        """Runs the CLI on a copy of ml/data whose uko_profile.csv rows and columns went through `edit_profile`,
+        checks it gives the committed model and assignments (scenarios are never an input), returns the report."""
+        with tempfile.TemporaryDirectory() as folder:
+            data = Path(folder) / "data"
+            shutil.copytree(ML_ROOT / "data", data)
+            profile_path = data / "meta" / "uko_profile.csv"
+            with profile_path.open(encoding="utf-8", newline="") as file:
+                table = list(csv.DictReader(file))
+            columns, table = edit_profile(list(table[0]), table)
+            with profile_path.open("w", encoding="utf-8", newline="") as file:
+                writer = csv.DictWriter(file, fieldnames=columns, extrasaction="ignore")
+                writer.writeheader()
+                writer.writerows(table)
+
+            result = self.run_script("--data-dir", str(data), *self.outputs(folder))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            model = json.loads((Path(folder) / "m.json").read_text(encoding="utf-8"))
+            rows = read_assignments(Path(folder) / "a.csv")
+            report = (Path(folder) / "r.md").read_text(encoding="utf-8")
+        assert_close(self, json.loads(MODEL_PATH.read_text(encoding="utf-8")), model)
+        assert_assignments_close(self, read_assignments(ASSIGNMENTS_PATH), rows)
+        for section in ("## Metode", "## Pemilihan jumlah klaster", "## Profil klaster", "Sebaran tipe kantor"):
+            self.assertIn(section, report)
+        return report
+
+    def assert_trains_without_scenario_evaluation(self, edit_profile) -> None:
+        report = self.run_on_edited_profile(edit_profile)
+        self.assertNotIn("Evaluasi terhadap skenario", report)
+        self.assertIn(NO_SCENARIO_TEXT, report)
+
+    @unittest.skipUnless(has_scenarios(), f"ml/data has no {SCENARIO_COLUMN} column to remove")
+    def test_data_without_scenarios_trains_the_same_model_and_reports_without_the_evaluation(self):
+        # Real data has no ground truth: drop the scenario columns from a copy of ml/data (#102).
+        self.assert_trains_without_scenario_evaluation(
+            lambda columns, table: ([c for c in columns if c not in SCENARIO_COLUMNS], table)
+        )
+
+    @unittest.skipUnless(has_scenarios(), f"ml/data has no {SCENARIO_COLUMN} column to blank")
+    def test_blank_scenario_column_counts_as_no_column(self):
+        # The columns are there but every cell is empty (or whitespace), as in an exported template (#102).
+        def blank(columns, table):
+            return columns, [{**row, **{c: " " if i % 2 else "" for c in SCENARIO_COLUMNS}}
+                             for i, row in enumerate(table)]
+
+        self.assert_trains_without_scenario_evaluation(blank)
+
+    @unittest.skipUnless(has_scenarios(), f"ml/data has no {SCENARIO_COLUMN} column to blank")
+    def test_partly_blank_scenario_column_evaluates_only_the_offices_that_have_one(self):
+        # Every third office loses its scenario: the evaluation covers the others only (#102).
+        def blank_some(columns, table):
+            return columns, [{**row, **({c: "" for c in SCENARIO_COLUMNS} if i % 3 == 0 else {})}
+                             for i, row in enumerate(table)]
+
+        offices = len(dataset()[0])
+        report = self.run_on_edited_profile(blank_some)
+        self.assertIn("## Evaluasi terhadap skenario", report)
+        self.assertIn(partial_text(offices - len(range(0, offices, 3)), offices), report)
+        self.assertNotIn(NO_SCENARIO_TEXT, report)
 
     def test_invalid_arguments_fail_without_writing(self):
         profile, _, latest = dataset()

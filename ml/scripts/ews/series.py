@@ -1,4 +1,4 @@
-"""Builds the daily monitored series per UKO from the wide CSVs in ml/data."""
+"""Builds the daily monitored series per UKO from the long daily CSVs in ml/data."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from datagen import config as cfg
 from datagen.bank_calendar import build_calendar
 
 from .config import TRAILING_DAYS
@@ -20,12 +21,14 @@ def load_profile(data_dir: Path) -> pd.DataFrame:
     return profile[profile["TIPE KANTOR"] != REGIONAL_OFFICE].set_index("Kode uker")
 
 
-def load_wide(data_dir: Path, relative: str, offices: pd.Index) -> pd.DataFrame:
-    """Reads a wide CSV as a frame of date rows by office columns."""
-    table = pd.read_csv(data_dir / relative)
-    days = [column for column in table.columns if column[:2] == "20"]
-    frame = table.set_index("Kode uker")[days].T.astype(float)
+def load_daily(data_dir: Path, relative: str, offices: pd.Index) -> pd.DataFrame:
+    """Reads a long daily CSV (one row per office and TANGGAL) as a frame of date rows by office columns."""
+    table = pd.read_csv(data_dir / relative, usecols=["Kode uker", cfg.DATE_COL, cfg.VALUE_COL])
+    frame = table.pivot(index=cfg.DATE_COL, columns="Kode uker", values=cfg.VALUE_COL).astype(float)
+    frame = frame.reindex(pd.unique(table[cfg.DATE_COL]))
     frame.index = pd.to_datetime(frame.index)
+    frame.index.name = None
+    frame.columns.name = None
     return frame.reindex(columns=offices)
 
 
@@ -62,7 +65,7 @@ def build_series(data_dir: Path, offices: pd.Index) -> dict[str, pd.DataFrame]:
     """Returns one business-day frame per metric code, with non-positive values as NaN."""
 
     def load(relative: str) -> pd.DataFrame:
-        return load_wide(data_dir, relative, offices)
+        return load_daily(data_dir, relative, offices)
 
     dpk = load("dpk/dpk_dpk_iws_harian.csv")
     dpk_nws = load("dpk/dpk_dpk_nws_harian.csv")

@@ -27,8 +27,12 @@ If you change the generator, regenerate, validate and commit the CSVs and the re
 
 ## Datasets
 
-All tables are wide format: metadata columns, then one column per calendar day **2025-01-01 – 2026-10-31**
-(669 days). Monetary values are whole Rupiah; ratios and rates are decimal fractions (`0.0153` = 1.53%).
+All daily tables are long and key-only: `Kode uker`, then `TANGGAL` (YYYY-MM-DD) and `NILAI`, one row per
+series and calendar day **2025-01-01 – 2026-10-31** (669 days), sorted by series then date. A per-office table
+has 130 × 669 = 86,970 rows. Office metadata is not repeated there: join on `Kode uker` with
+`meta/uko_profile.csv`, the office lookup. `datagen.layout.to_wide` pivots a table back to one column per day and
+`with_office_meta` joins the metadata back.
+Monetary values are whole Rupiah; ratios and rates are decimal fractions (`0.0153` = 1.53%).
 A ratio that does not apply is written as `NaN` (never 0): COC of a Kantor Kas (no loans), COF of a Regional
 Office (no deposits), CIR when NII <= 0, BOPO when operating income <= 0, and every ratio before an office opens.
 `pd.read_csv` reads `NaN` as missing, so it is skipped by `mean()` / `median()`.
@@ -38,11 +42,12 @@ Office (no deposits), CIR when NII <= 0, BOPO when operating income <= 0, and ev
 | `data/dpk/` | 11 | End-of-day deposit balances: Tabungan, Giro, Deposito, CASA, DPK — IWS / NWS / Corp |
 | `data/loan/` | 15 | Outstanding (OS), Kol-2 and NPL × Total / Mikro / Small / Konsumer / Medium |
 | `data/finance/` | 7 | Year-to-date P&L components (reset to 0 every 1 January), used to compute the ratios |
-| `data/ratio/` | 1 | COF, COC, CIR, BOPO per office (one row per office × indicator) |
-| `data/rates/` | 1 | BI-Rate scenario, FTP, deposit rates and loan yields (bank-wide) |
-| `data/meta/` | 1 | `uko_profile.csv`: scenario per office (ground truth for evaluating clustering) and opening date |
+| `data/ratio/` | 1 | COF, COC, CIR, BOPO per office (`Kode uker, INDIKATOR_RASIO, TANGGAL, NILAI`) |
+| `data/rates/` | 1 | BI-Rate scenario, FTP, deposit rates and loan yields (bank-wide; `INDIKATOR, TANGGAL, NILAI`) |
+| `data/meta/` | 1 | `uko_profile.csv`: office lookup, one row per office: metadata columns, scenario (ground truth for evaluating clustering) and opening date |
 
-Metadata columns: `Kode uker, NAMA_UKER, TIPE KANTOR, Kode Cabang, NAMA_CABANG, NAMA AREA, Region Lengkap, Status`.
+Metadata columns (in `uko_profile.csv` only): `Kode uker, NAMA_UKER, TIPE KANTOR, Kode Cabang, NAMA_CABANG, NAMA AREA,
+Region Lengkap, Status`.
 
 ### Hierarchy
 
@@ -194,13 +199,24 @@ The approach is hybrid rules + K-Means:
 4. **Labels (rules):** centres with every score < 1 are merged into one "Normal" cluster (id 0); the other
    centres become anomaly clusters, mildest first, named after up to 3 metrics whose centre score is ≥ 1
    (e.g. "CIR tinggi, BOPO tinggi"); their urgency is the level of the highest centre score. Every assignment
-   comes from nearest-centre prediction, so the sizes in the JSON match the CSV.
+   comes from `predict`, so the sizes in the JSON match the CSV.
+5. **Assignment (`predict`):** the nearest centre, unless that cluster names none of the office's critical
+   metrics (score ≥ 2; Normal names none). Then the office goes to the nearest anomaly cluster naming its worst
+   critical metric (then the next), or to the nearest anomaly cluster if none does. K-Means only forms clusters
+   for anomaly patterns common enough in the training data, so without this rule an office with one extreme
+   but rare anomaly (e.g. loans falling to zero) would be labelled "Normal" (#101). A critical office is never
+   in Normal; `distance` in the CSV is to the centre of the cluster the office is in.
 
 The model JSON keeps the median / scale per metric and the K-Means centres of each cluster, so
 `ClusterModel.load(...).predict(features)`
 assigns new data without refitting. Each cluster also carries its members' median values, which the LLM
 summary (#77) uses as `cluster_median`. Scenarios are used only to evaluate (adjusted Rand index, and the
-share of each scenario whose planted anomaly shows up), never as input.
+share of each scenario whose planted anomaly shows up), never as input. The `SKENARIO` column of
+`meta/uko_profile.csv` is optional: real data has no such ground truth, and when the column is missing or
+every cell is blank `run_clustering.py` trains and
+writes the same model and assignments, and the report says there is no scenario evaluation instead of showing
+one. When only some cells are filled, the evaluation uses just the offices that have a scenario and the report
+says how many.
 
 ### Serving the clusters
 
@@ -313,11 +329,12 @@ scripts/
     ├── loan.py            # loan book, Kol-2 / NPL, interest income, CKPN
     ├── finance.py         # P&L components, YTD accumulation, ratios
     ├── frames.py          # DataFrame helpers
+    ├── layout.py          # long key-only CSV <-> wide frame, metadata join from the profile
     ├── datasets.py        # simulation -> published tables
     ├── validation.py      # checks & statistics
     └── report.py          # Markdown report
 scripts/eda/
-├── data.py                # wide CSV -> date x office frames, NaN before opening
+├── data.py                # long CSV -> date x office frames, NaN before opening
 ├── stats.py               # descriptive stats, returns, ACF, ADF, hierarchy correlation, outliers
 ├── analysis.py            # integrity checks, compositions, calendar effects, Kol-2 -> NPL lag, scenarios
 └── plots.py               # chart style, palette, formatters, chart builders
@@ -356,7 +373,8 @@ The CI job `ML unit tests (EWS thresholds)` runs the whole `ml/tests` suite on e
 reproduce the committed `models/anomaly_clustering.json`, `reports/clustering_assignments.csv` and
 `reports/clustering_evaluation.md` (floats within 1e-6), so re-run `scripts/run_clustering.py` and commit its
 outputs whenever the clustering code or the data change. It also checks the model rules (k choice, one Normal
-cluster, labels and urgency from the centres, nearest-centre assignment), stability (same result twice, ≥ 95%
+cluster, labels and urgency from the centres, nearest-centre assignment with the critical-metric rule, no
+critical office in Normal), stability (same result twice, ≥ 95%
 of the offices keep their main anomaly when the input order is shuffled), planted worst-case metrics moving a
 healthy office to a matching cluster, quality gates against the scenarios (`MIN_ARI`, `MIN_NMI`,
 `MIN_DETECTION_*`, a margin below the report) and the CLI end to end. A deliberate drop in quality means
@@ -365,8 +383,10 @@ lowering a gate in the same change, with the reason.
 Office counts, `--k` bounds and `--as-of` dates are read from the data, so the suite also runs on another
 dataset. The quality gates are baselines for the synthetic `ml/data` only (`BASELINE_DATASET`: position date and
 number of UKO); on any other dataset they skip and ask for new baselines. Without a `SKENARIO` column in
-`meta/uko_profile.csv` the scenario checks skip too, and so do the report and CLI tests, because
-`run_clustering.py` and `write_report` currently need that column to write the evaluation report.
+`meta/uko_profile.csv` only the scenario checks (`ScenarioQualityTest`) skip; the report and CLI tests still
+run, and a CLI test trains on a copy of `ml/data` without the scenario columns and checks that it gives the same
+model and assignments (likewise with the columns present but blank, or blank for some offices only). The
+unit tests that need a planted scenario skip when it is missing.
 
 Each simulation stage has its own random stream (`datagen.RNG_STREAMS`), so changing one stage does not alter
 the random numbers of the others. Reuse the generator via `datagen.simulate()` / `generate_all()` /
