@@ -19,9 +19,9 @@ In PowerShell, create it without overwriting an existing local file:
 if (-not (Test-Path '.env')) { Copy-Item '.env.example' '.env' }
 ```
 
-`VITE_API_URL` and `VITE_USER_ID` are frontend build arguments; Vite embeds them in the browser bundle during image build, so rebuild the frontend after changing them. `VITE_USER_ID` selects a development/demo identity sent through `X-User-Id`; it is not production authentication. Never put secrets in `VITE_*` variables because bundle contents are public.
+`VITE_API_URL` and `VITE_USER_ID` are frontend build arguments; Vite embeds them in the browser bundle during image build, so rebuild the frontend after changing them. `VITE_USER_ID` selects a development/demo identity sent through `X-User-Id`; it is not production authentication. Leave it empty to always open the login page (demo password `Demo1234!`, accounts listed in `backend/README.md`). Never put secrets in `VITE_*` variables because bundle contents are public.
 
-`INGEST_API_KEY` is a backend runtime environment variable for `POST /api/ingest/runs`, `POST /api/ingest/ews` and `POST /api/ingest/clusters`. Set its value in the local root `.env` to enable ingestion, which the EWS and clustering jobs need; leave it unset/empty to keep ingestion disabled. Do not commit or share the key.
+`INGEST_API_KEY` is a backend runtime environment variable for `POST /api/ingest/runs`, `POST /api/ingest/ews`, `POST /api/ingest/clusters` and `POST /api/ingest/forecasts`. Set its value in the local root `.env` to enable ingestion, which the EWS, clustering and forecast jobs need; leave it unset/empty to keep ingestion disabled. Do not commit or share the key.
 
 `ML_DATA_DIR` points the backend and seed at the CSVs in `ml/data`. Compose mounts that folder at `/ml-data`, so leave it empty unless you run the backend from another folder.
 
@@ -33,6 +33,7 @@ docker compose up --build -d
 docker compose run --rm migrate npx prisma db seed
 docker compose --profile jobs run --rm --build ews
 docker compose --profile jobs run --rm --build clustering
+docker compose --profile jobs run --rm --build forecast
 ```
 
 `docker compose down -v` deletes the local database volume. The last two commands run the EWS job and the anomaly clustering job; re-run them whenever the data in `ml/data` changes, for example from a daily scheduler on the host.

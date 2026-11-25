@@ -10,6 +10,7 @@ import {
   getUnitType,
   getUpdatedAt,
   hasLending,
+  nextDay,
   riskLevel,
   toAlerts,
   toLevel,
@@ -101,6 +102,13 @@ const DPK_SOURCES = {
   },
 };
 
+const DPK_FORECAST_IDS = {
+  IWS: { Total: "dpk", Tabungan: "tabungan", Giro: "giro-iws", Deposito: "deposito-iws", CASA: "casa-iws" },
+  NWS: { Total: "dpk-nws", Tabungan: "tabungan", Giro: "giro-nws", Deposito: "deposito-nws", CASA: "casa-nws" },
+};
+
+const LOAN_FORECAST_IDS = { total: "kredit", mikro: "os-mikro", small: "os-small", medium: "os-medium", konsumer: "os-konsumer" };
+
 function previousMonth(date) {
   const [year, month] = date.split("-").map(Number);
   return month === 1 ? `${year - 1}-12` : `${year}-${String(month - 1).padStart(2, "0")}`;
@@ -122,19 +130,26 @@ function toPeriods(details) {
   });
 }
 
-/** Builds a per-period chart from real points; the axis also fits the target line. */
-function realChart(details, pick, { unit = "rupiah", target = null } = {}) {
+/** The t+1 forecast for a daily period, only when it is the day right after the period's last point. */
+function forecastFor(periodId, points, forecast) {
+  if (!forecast || periodId === "ytd" || !points.length) return null;
+  return forecast.date === nextDay(points.at(-1).date) ? forecast : null;
+}
+
+/** Builds a per-period chart from real points; the axis also fits the target line and the forecast range. */
+function realChart(details, pick, { unit = "rupiah", target = null, forecastId = null } = {}) {
+  const stored = forecastId ? details["7d"].forecasts?.[forecastId] : null;
   const periods = {};
   for (const id of PERIOD_IDS) {
     const points = pick(details[id]).map((point) => ({ ...point, anomaly: Boolean(point.anomaly) }));
-    const values = points.map((point) => point.value).concat(target == null ? [] : [target]);
-    periods[id] = { axis: niceAxis(values), points };
+    const forecast = forecastFor(id, points, stored);
+    const values = points
+      .map((point) => point.value)
+      .concat(target == null ? [] : [target])
+      .concat(forecast ? [forecast.lower, forecast.upper] : []);
+    periods[id] = { axis: niceAxis(values), points, forecast };
   }
   return { unit, target, periods };
-}
-
-function mapValues(object, transform) {
-  return Object.fromEntries(Object.entries(object).map(([key, value]) => [key, transform(value)]));
 }
 
 function perPeriod(details, read) {
@@ -162,13 +177,18 @@ function toLoanCharts(details) {
   const active = LOAN_SEGMENTS.filter(
     ({ id }) => id === "total" || PERIOD_IDS.some((period) => loanSegment(id)(details[period]).some((point) => point.value > 0))
   );
-  return Object.fromEntries(active.map(({ id, label }) => [label, realChart(details, loanSegment(id))]));
+  return Object.fromEntries(
+    active.map(({ id, label }) => [label, realChart(details, loanSegment(id), { forecastId: LOAN_FORECAST_IDS[id] })])
+  );
 }
 
 function toRiskCharts(details) {
   const base = details["7d"];
   return Object.fromEntries(
-    RISKS.map(({ id, metric }) => [id, realChart(details, trend(metric), { unit: "percent", target: getKpi(base, metric).targetMax })])
+    RISKS.map(({ id, metric }) => [
+      id,
+      realChart(details, trend(metric), { unit: "percent", target: getKpi(base, metric).targetMax, forecastId: metric }),
+    ])
   );
 }
 
@@ -243,10 +263,20 @@ export function toUkoDashboard(details) {
       ...(hasLoans ? toLoanKpis(details, alerts, dataDate) : {}),
     },
     charts: {
-      dpk: mapValues(DPK_SOURCES, (products) => mapValues(products, (pick) => realChart(details, pick))),
+      dpk: Object.fromEntries(
+        Object.entries(DPK_SOURCES).map(([jenis, products]) => [
+          jenis,
+          Object.fromEntries(
+            Object.entries(products).map(([product, pick]) => [
+              product,
+              realChart(details, pick, { forecastId: DPK_FORECAST_IDS[jenis][product] }),
+            ])
+          ),
+        ])
+      ),
       loan: hasLoans ? toLoanCharts(details) : {},
       risk: hasLoans ? toRiskCharts(details) : {},
-      ckpn: hasLoans ? realChart(details, trend("ckpn")) : null,
+      ckpn: hasLoans ? realChart(details, trend("ckpn"), { forecastId: "ckpn" }) : null,
     },
     ratios: toRatios(details, hasLoans),
     ratiosAsOf: dataDate,

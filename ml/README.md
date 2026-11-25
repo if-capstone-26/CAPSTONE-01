@@ -128,6 +128,29 @@ first, then compute the ratio**; don't average office ratios.
   parameters; every area mixes at least 4 scenarios. Opex is set so CIR starts near the scenario target
   ("ratio first"), then moves with rates, volumes and credit quality.
 
+## t+1 forecast
+
+`scripts/run_forecast.py` predicts the next day of every dashboard trend series per UKO (DPK IWS/NWS and its
+products, OS per segment, KOL2/NPL as % of OS, CKPN), with a 10–90% range. Three models share one interface
+(`scripts/forecast/models.py`):
+
+| Model | What it is | Training |
+| ----- | ---------- | -------- |
+| `chronos` | [Chronos-Bolt-Small](https://huggingface.co/amazon/chronos-bolt-small), a pretrained time-series model (~48M parameters, CPU) | none: zero-shot, so it is not fitted to the synthetic data |
+| `ewma` | last value + EWMA drift of daily changes, EWMA volatility band | none |
+| `naive` | tomorrow = today, band from recent daily changes | none |
+
+With `--model auto` (default) every available model is backtested on the last 28 days (each day predicted from
+the history before it) and the lowest-WAPE model is used per series; ties go to the simpler model. The result
+is written to `reports/forecast_evaluation.md`. On the synthetic data `naive` wins most series, because the
+generator's daily moves are close to a random walk; rerun the backtest on real data at handover and keep
+whichever model wins there. `--post` replaces the forecasts held by the backend (`POST /api/ingest/forecasts`).
+
+Chronos needs PyTorch, so it has its own `requirements-forecast.txt` and `Dockerfile.forecast` (weights baked in,
+~1 GB RAM while running). Run it off the 2 GB staging host (a laptop or CI runner) and post to staging's ingest
+URL; without the Chronos packages the job still runs with `ewma`/`naive`. In Docker:
+`docker compose --profile jobs run --rm --build forecast`.
+
 ## Early Warning System
 
 `scripts/run_ews.py` recomputes every alert from the CSVs, rewrites `reports/ews_evaluation.md` and, with

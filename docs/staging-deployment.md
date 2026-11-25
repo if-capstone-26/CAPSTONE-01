@@ -165,6 +165,9 @@ Buat GitHub Environment bernama `staging` di **Settings → Environments**. Simp
 | `STAGING_USER` | `deploy` |
 | `STAGING_SSH_KEY` | Private key khusus deployment |
 | `STAGING_KNOWN_HOSTS` | Baris host key yang sudah diverifikasi |
+| `INGEST_API_KEY` | Opsional. Key ingest staging (huruf, angka, `._~+/=-`). Jika diisi, deploy menuliskannya ke `/opt/capstone/.env` di VPS, dan workflow **Forecast staging** memakainya untuk `POST /api/ingest/forecasts`. Jika kosong, `.env` di VPS tidak diubah. |
+
+Workflow **Forecast staging** (`.github/workflows/forecast-staging.yml`) berjalan otomatis setelah setiap deploy staging yang berhasil, atau manual lewat **Actions → Forecast staging → Run workflow**. Ia menjalankan prediksi t+1 (Chronos-Bolt, ±1 GB RAM) di runner GitHub, bukan di VPS, lalu mengirim hasilnya ke staging. Laporan backtest muncul di ringkasan run dan sebagai artifact `forecast-report`.
 
 Ambil host key dari jaringan tepercaya, verifikasi fingerprint melalui konsol/provider VPS, lalu simpan baris `known_hosts` yang sudah diverifikasi. `ssh-keyscan -H <host>` dapat mengambil kandidat key, tetapi hasilnya harus diverifikasi sebelum disimpan. Workflow memakai `StrictHostKeyChecking=yes`; ia tidak mengambil key secara otomatis dan tidak mematikan pemeriksaan host.
 

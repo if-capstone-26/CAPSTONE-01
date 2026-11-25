@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { AuthUser } from '../auth/auth.types.js';
 import { EwsService, toStatus } from '../ews/ews.service.js';
+import { ForecastsService } from '../forecasts/forecasts.service.js';
 import { UkoRepository } from './repositories/uko.repository.js';
 import { UkoAccessService } from './uko-access.service.js';
 import { Trend, UkoDetail, UkoSummary } from './uko.types.js';
@@ -29,6 +30,7 @@ export class UkoService {
     private readonly ukoRepository: UkoRepository,
     private readonly ukoAccess: UkoAccessService,
     private readonly ews: EwsService,
+    private readonly forecasts: ForecastsService,
   ) {}
 
   /** Returns summaries of the UKO units within the user's jurisdiction. */
@@ -59,7 +61,10 @@ export class UkoService {
     const periodId =
       period && record.periods[period] ? period : record.defaultPeriod;
     const slice = record.periods[periodId];
-    const { alerts, anomalyDates } = await this.ews.forUko(record.uko.code);
+    const [{ alerts, anomalyDates }, forecasts] = await Promise.all([
+      this.ews.forUko(record.uko.code),
+      this.forecasts.forUko(record.uko.code),
+    ]);
 
     return {
       uko: record.uko,
@@ -71,6 +76,7 @@ export class UkoService {
       dpkBreakdown: slice.dpkBreakdown ?? {},
       loanBreakdown: slice.loanBreakdown ?? {},
       ratios: slice.ratios ?? [],
+      forecasts,
     };
   }
 }

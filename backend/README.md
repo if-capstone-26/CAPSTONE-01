@@ -43,6 +43,7 @@ The API runs on `http://localhost:3000/api` by default.
 | GET    | `/api/areas/:code/anomaly-clusters` | area, regional | One area's UKOs grouped by cluster (`403` outside jurisdiction, `404` unknown) |
 | GET    | `/api/uko/:code/cluster` | user | The cluster, anomalies, metric values and scores of one UKO (`403` outside jurisdiction, `404` unknown or not clustered) |
 | POST   | `/api/ingest/clusters` | `X-Api-Key` | Store a clustering run from `ml/scripts/post_clustering.py` (see `anomaly-clusters/dto/ingest-clusters.dto.ts`) |
+| POST   | `/api/ingest/forecasts` | `X-Api-Key` | Store t+1 forecasts from `ml/scripts/run_forecast.py` (see `forecasts/dto/ingest-forecasts.dto.ts`); a `reset` batch replaces all stored forecasts. `GET /api/uko/:code` returns them as `forecasts` keyed by series id |
 
 "UKO" = `operational` role: only UKO users can generate and choose recommendations; area and regional heads review the history. IDs are returned as strings.
 
