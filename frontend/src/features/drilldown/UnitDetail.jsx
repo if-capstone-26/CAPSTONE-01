@@ -10,7 +10,7 @@ import StatusReasons from "./StatusReasons";
 import UnitUnavailable from "./UnitUnavailable";
 import { unavailableReason } from "./unitAccess";
 
-export default function UnitDetail({ unitCode, areaName, fallbackName, onBack }) {
+export default function UnitDetail({ unitCode, areaName, fallbackName, onBack, parents }) {
   const dashboard = useAsync(() => getUkoDashboard(unitCode), `detail:${unitCode}`);
   const summary = useAsync(() => getConditionSummary(unitCode), `summary:${unitCode}`);
   const selection = useAsync(() => getLatestSelection(unitCode), `selection:${unitCode}`);
@@ -25,7 +25,7 @@ export default function UnitDetail({ unitCode, areaName, fallbackName, onBack })
         summaryState={summary.state}
         summary={summary.data}
         onRetrySummary={summary.reload}
-        top={<DetailNav areaName={areaName} unitName={data.unit.name} onBack={onBack} />}
+        top={<DetailNav areaName={areaName} unitName={data.unit.name} onBack={onBack} parents={parents} />}
         beforePeriod={
           <>
             <StatusReasons status={data.status} alerts={data.alerts} />
@@ -39,7 +39,7 @@ export default function UnitDetail({ unitCode, areaName, fallbackName, onBack })
 
   return (
     <main className="mx-auto max-w-[1440px] space-y-4 px-6 py-6">
-      <DetailNav areaName={areaName} unitName={fallbackName ?? "Unit kerja"} onBack={onBack} />
+      <DetailNav areaName={areaName} unitName={fallbackName ?? "Unit kerja"} onBack={onBack} parents={parents} />
       {dashboard.state === "loading" && <p className="text-sm text-slate-600">Memuat dashboard unit kerja…</p>}
       {reason && <UnitUnavailable reason={reason} areaName={areaName} onBack={onBack} />}
       {dashboard.state === "error" && !reason && (

@@ -54,6 +54,15 @@ export interface TrendPoint {
   anomaly: boolean;
 }
 
+/** A t+1 forecast: the median and its 10–90% range, with the model that made it. */
+export interface ForecastPoint {
+  date: string;
+  value: number;
+  lower: number;
+  upper: number;
+  model: string;
+}
+
 export interface Trend {
   title: string;
   unit: Unit;
@@ -71,6 +80,7 @@ export interface UkoDetail {
   dpkBreakdown: Record<string, Trend>;
   loanBreakdown: Record<string, Trend>;
   ratios: Ratio[];
+  forecasts: Record<string, ForecastPoint>;
 }
 
 /** A financial ratio in percent with its change in percentage points; null when not applicable. */

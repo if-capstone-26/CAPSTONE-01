@@ -62,13 +62,14 @@ export function buildTrend({ charts, periodId, selection, hasCorporateFunds }) {
 }
 
 function finish(source, periodId, config) {
-  if (!source) return { ...config, target: null, axis: null, points: [] };
+  if (!source) return { ...config, target: null, axis: null, points: [], forecast: null };
   const slice = source.periods[periodId];
   return {
     ...config,
     target: source.target ?? null,
     axis: slice.axis,
     points: slice.points.map((point) => ({ ...point, label: formatPointLabel(point.date) })),
+    forecast: slice.forecast ? { ...slice.forecast, label: formatPointLabel(slice.forecast.date) } : null,
   };
 }
 

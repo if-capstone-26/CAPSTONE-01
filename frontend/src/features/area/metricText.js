@@ -8,7 +8,7 @@ export function valueTone(level) {
   return isActionable(level) ? getStatus(level).text : "text-slate-900";
 }
 
-function achievementTone(achievement) {
+export function achievementTone(achievement) {
   if (achievement >= 100) return "text-green-700";
   if (achievement >= 85) return getStatus("peringatan").text;
   return getStatus("kritis").text;

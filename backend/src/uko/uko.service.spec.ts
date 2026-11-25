@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { AuthUser } from '../auth/auth.types.js';
 import { EwsService } from '../ews/ews.service.js';
+import { ForecastsService } from '../forecasts/forecasts.service.js';
 import { UkoService } from './uko.service.js';
 import { UkoAccessService } from './uko-access.service.js';
 import { CsvUkoRepository } from './repositories/csv-uko.repository.js';
@@ -37,6 +38,9 @@ describe('UkoService', () => {
   const fakeEws = {
     forUko: vi.fn(),
   };
+  const fakeForecasts = {
+    forUko: vi.fn(),
+  };
 
   beforeAll(() => {
     dataDir = writeMlFixture();
@@ -46,12 +50,14 @@ describe('UkoService', () => {
 
   beforeEach(async () => {
     fakeEws.forUko.mockResolvedValue({ alerts: [], anomalyDates: new Set() });
+    fakeForecasts.forUko.mockResolvedValue({});
     const moduleRef = await Test.createTestingModule({
       providers: [
         UkoService,
         { provide: UkoRepository, useClass: CsvUkoRepository },
         { provide: UkoAccessService, useValue: fakeAccess },
         { provide: EwsService, useValue: fakeEws },
+        { provide: ForecastsService, useValue: fakeForecasts },
         {
           provide: ConfigService,
           useValue: { get: () => dataDir },
@@ -130,6 +136,20 @@ describe('UkoService', () => {
       label: 'Perlu tindakan',
       activeAlerts: 1,
     });
+  });
+
+  it('serves the stored t+1 forecasts of the UKO', async () => {
+    const forecast = {
+      date: '2026-03-16',
+      value: 105,
+      lower: 100,
+      upper: 110,
+      model: 'chronos',
+    };
+    fakeForecasts.forUko.mockResolvedValue({ dpk: forecast });
+    const result = await service.findByCode(user, '1001');
+    expect(fakeForecasts.forUko).toHaveBeenCalledWith('1001');
+    expect(result.forecasts).toEqual({ dpk: forecast });
   });
 
   it('reports a normal status without alerts', async () => {

@@ -185,6 +185,35 @@ jobs:
               mv ml/data.new ml/data
               rm -rf ml/data.old'
 
+      # Lets the ingest key be managed from GitHub instead of on the VPS. Without the secret the VPS
+      # .env is left as it is, so a key set there by hand keeps working.
+      - name: Sync INGEST_API_KEY into the VPS .env
+        shell: bash
+        env:
+          STAGING_HOST: ${{ secrets.STAGING_HOST }}
+          STAGING_USER: ${{ secrets.STAGING_USER }}
+          INGEST_API_KEY: ${{ secrets.INGEST_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$INGEST_API_KEY" ]]; then
+            echo "No INGEST_API_KEY secret; leaving the VPS .env unchanged."
+            exit 0
+          fi
+          [[ "$INGEST_API_KEY" =~ ^[A-Za-z0-9._~+/=-]+$ ]] || {
+            echo "INGEST_API_KEY may only contain letters, digits and ._~+/=- so .env can hold it unquoted." >&2
+            exit 1
+          }
+          ssh_args=(-i "$RUNNER_TEMP/staging-deploy-key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o BatchMode=yes)
+          printf '%s\n' "$INGEST_API_KEY" |
+            ssh "${ssh_args[@]}" "${STAGING_USER}@${STAGING_HOST}" '
+              set -eu
+              IFS= read -r key
+              cd /opt/capstone
+              touch .env
+              umask 077
+              { grep -v "^INGEST_API_KEY=" .env || true; printf "INGEST_API_KEY=%s\n" "$key"; } > .env.new
+              mv .env.new .env'
+
       - name: Log in to GHCR on the VPS using this job token
         shell: bash
         env:

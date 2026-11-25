@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { APP_PIPE } from '@nestjs/core';
 import { AnomalyClustersModule } from './anomaly-clusters/anomaly-clusters.module.js';
 import { AreaModule } from './area/area.module.js';
+import { ForecastsModule } from './forecasts/forecasts.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { HealthModule } from './health/health.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
@@ -19,6 +20,7 @@ import { UkoModule } from './uko/uko.module.js';
     AreaModule,
     RecommendationsModule,
     AnomalyClustersModule,
+    ForecastsModule,
   ],
   providers: [
     {

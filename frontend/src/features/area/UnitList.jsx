@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Search } from "lucide-react";
+import EmptyState from "../../components/common/EmptyState";
 import SortMenu from "./SortMenu";
 import StatusFilters from "./StatusFilters";
 import UnitCard from "./UnitCard";
@@ -51,7 +52,7 @@ export default function UnitList({ units, onSelectUnit }) {
       </p>
 
       {visible.length === 0 ? (
-        <EmptyState
+        <EmptyFilterState
           searchText={searchText}
           filter={filter}
           foundCount={found.length}
@@ -80,30 +81,19 @@ function shownText({ shown, total, searchText }) {
   return `Menampilkan ${shown} dari ${total} unit`;
 }
 
-function EmptyState({ searchText, filter, foundCount, onClearSearch, onShowAll }) {
+function EmptyFilterState({ searchText, filter, foundCount, onClearSearch, onShowAll }) {
   const status = filterLabel(filter);
-  let message;
-  let action;
   if (searchText && foundCount === 0) {
-    message = `Tidak ada unit dengan nama atau kode "${searchText}".`;
-    action = { label: "Hapus pencarian", onClick: onClearSearch };
-  } else if (searchText) {
-    message = `Tidak ada unit berstatus ${status} di hasil pencarian "${searchText}".`;
-    action = { label: "Tampilkan semua hasil pencarian", onClick: onShowAll };
-  } else {
-    message = `Tidak ada unit berstatus ${status}.`;
-    action = { label: "Tampilkan semua unit", onClick: onShowAll };
+    return <EmptyState message={`Tidak ada unit dengan nama atau kode "${searchText}".`} actionLabel="Hapus pencarian" onAction={onClearSearch} />;
   }
-  return (
-    <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-slate-300 bg-white px-4 py-10 text-center">
-      <p className="text-sm text-slate-600">{message}</p>
-      <button
-        type="button"
-        onClick={action.onClick}
-        className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-bri-navy hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-bri-nusantara"
-      >
-        {action.label}
-      </button>
-    </div>
-  );
+  if (searchText) {
+    return (
+      <EmptyState
+        message={`Tidak ada unit berstatus ${status} di hasil pencarian "${searchText}".`}
+        actionLabel="Tampilkan semua hasil pencarian"
+        onAction={onShowAll}
+      />
+    );
+  }
+  return <EmptyState message={`Tidak ada unit berstatus ${status}.`} actionLabel="Tampilkan semua unit" onAction={onShowAll} />;
 }

@@ -1,0 +1,7 @@
+# t+1 forecast (scripts/run_forecast.py, scripts/forecast/). Installed in Dockerfile.forecast for the `forecast` job;
+# locally, use a separate venv. CPU-only PyTorch keeps the image and memory small (no CUDA).
+--extra-index-url https://download.pytorch.org/whl/cpu
+-r requirements.txt
+scipy==1.13.1
+torch==2.15.0
+chronos-forecasting==2.3.2
