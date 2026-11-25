@@ -12,8 +12,8 @@ from pathlib import Path
 
 from clustering.features import as_of_date
 from clustering.model import ClusterModel
-from llm.clients import OllamaClient, OllamaError, TemplateClient
-from llm.config import PROMPT_VERSION, OllamaSettings
+from llm.clients import PROVIDERS, OllamaError, make_client
+from llm.config import PROMPT_VERSION
 from llm.generate import generate
 from llm.ingest import IngestRejected, post_run, run_payload
 from llm.inputs import build_context, build_input, load_alerts
@@ -42,19 +42,11 @@ def parse_args() -> argparse.Namespace:
         help="UKO codes to process (default: LLM_UKO_CODES, comma-separated; all UKO when empty)",
     )
     parser.add_argument("--limit", type=int, help="process only the first N UKO")
-    parser.add_argument("--provider", choices=("ollama", "template"), default="ollama")
+    parser.add_argument("--provider", choices=PROVIDERS, default="ollama")
     parser.add_argument("--no-fallback", action="store_true", help="fail instead of using the template")
     parser.add_argument("--output", type=Path, default=ML_ROOT / "reports" / "llm_summaries.json")
     parser.add_argument("--post", help="backend ingest URL, e.g. http://localhost:3000/api/ingest/runs")
     return parser.parse_args()
-
-
-def make_client(provider: str):
-    if provider == "template":
-        return TemplateClient()
-    client = OllamaClient(OllamaSettings.from_env())
-    client.check()
-    return client
 
 
 def main() -> int:

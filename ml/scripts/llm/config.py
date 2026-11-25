@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from pathlib import Path
 
-PROMPT_VERSION = "p3"
+PROMPT_VERSION = "p4"  # p4: playbook actions as candidates (kandidat_tindakan)
 DEFAULT_OLLAMA_URL = "http://localhost:11434"
 DEFAULT_OLLAMA_MODEL = "qwen2.5:7b-instruct"
 OLLAMA_TIMEOUT_SECONDS = 300
@@ -15,6 +16,7 @@ CONTEXT_TOKENS = 8192
 
 MAX_ATTEMPTS = 3  # LLM calls per UKO before falling back to the template
 MAX_RECOMMENDATIONS = 3  # the backend shows ITEMS_PER_CLUSTER = 3 per cluster
+MAX_CANDIDATES = 8  # playbook actions shown to the model per UKO (`kandidat_tindakan`), most relevant first
 MAX_SUMMARY_CHARS = 320
 MAX_INSIGHT_CHARS = 240
 MAX_TITLE_CHARS = 160  # backend limit is 255
@@ -77,7 +79,12 @@ METRICS = (
 )
 METRIC_BY_KEY = {m.key: m for m in METRICS}
 
-# A standard action per metric: the template's recommendations, and the model's grounding (`contoh_tindakan`).
+# Operational playbook (#108): the actions the recommendations come from, and the public sources behind them.
+ML_ROOT = Path(__file__).resolve().parents[2]
+PLAYBOOK_PATH = ML_ROOT / "playbook" / "actions.yaml"
+MANIFEST_PATH = ML_ROOT / "corpus" / "manifest.csv"
+
+# A standard action per metric (`contoh_tindakan`): the fallback when no playbook action fits the UKO.
 ACTIONS = {
     "dpk": "Jalankan program akuisisi dan retensi dana, prioritaskan nasabah dengan saldo turun.",
     "kredit": "Percepat pipeline penyaluran kredit dan tinjau pelunasan dipercepat.",

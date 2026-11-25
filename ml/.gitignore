@@ -5,3 +5,4 @@ __pycache__/
 .ipynb_checkpoints/
 reports/llm_summaries.json
 reports/ews_alerts.json
+finetune/data/

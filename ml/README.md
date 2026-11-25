@@ -267,8 +267,10 @@ docker compose --profile llm run --rm llm                              # EWS -> 
    ≥ 1σ / 2σ, EWS ceilings, EWS alert severity) and **trend** (MoM change against the good direction), and
    states each value's position against the cluster median, and turns every number into an Indonesian display string ("4,2%", "+0,6 pp", "Rp1,23 T"). The model sees only
    those strings (`llm_view`), never raw floats.
-2. **Prompt** (`llm/prompt.py`): Indonesian system rules, one few-shot example, the UKO input. Each metric
-   carries a standard action (`contoh_tindakan`, `llm/config.py` `ACTIONS`) that grounds the recommendations.
+2. **Prompt** (`llm/prompt.py`): Indonesian system rules, one few-shot example, the UKO input. The input lists
+   up to 8 actions of the operational playbook (`kandidat_tindakan`, see below) that fit the UKO, most relevant
+   first; the model copies its recommendations from them. Each metric also carries a standard action
+   (`contoh_tindakan`, `llm/config.py` `ACTIONS`), used only when no playbook action fits.
 3. **Model** (`llm/clients.py`): Ollama `/api/chat` with `format` = a JSON schema of the text only (constrained
    decoding): one required insight per metric key, a summary and recommendations; identifiers, urgency and
    trend are added by code (`from_model`). Temperature 0.2, fixed seed.
@@ -282,6 +284,37 @@ docker compose --profile llm run --rm llm                              # EWS -> 
    priority (`baseScore` 5, 4, 3); the full input and output are stored in the run's `metrics` for audit. UKO
    without an active operational user are rejected by the backend and skipped.
 
+**Playbook** (`llm/playbook.py`). `ml/playbook/actions.yaml` (#108) holds the operational actions, each with
+its metrics (the first is the main one), an optional `pattern` such as `"kol2_ratio worsening + npl_ratio stable"`
+(trend `improving` / `stable` / `worsening`, or level `warning` / `critical`, where warning also matches
+critical), the office types it applies to, and its public sources (`ml/corpus/manifest.csv`). Loading checks every
+entry (known metrics, pattern metrics among the metrics, at most 160 characters, no numbers but 1–10, sources in
+the manifest) and fails listing the invalid ones. An action fits a UKO when its office type is listed, one of its
+metrics is in the input and its pattern holds; without a pattern, its main metric must be warning or critical.
+Fitting actions are ranked: first the best per main metric (so the top three cover different problems), each pass
+by the main metric's urgency, then worsening before stable before improving, then the more specific pattern. The
+template recommends the top three (only those about a warning / critical metric when the UKO has one).
+
+**Fine-tuning dataset** (`llm/finetune.py`, `scripts/build_finetune_dataset.py`). One chat example per UKO per
+month-end (`--period week` for one per week, about four times more but neighbouring weeks are much alike):
+the system prompt, the UKO input (`llm_view`) and the answer, without the few-shot example, exactly as a
+fine-tuned model will be prompted (`build_messages(few_shot=False)`). Answers come from `generate`, so they pass
+the production validator: the rule-based template by default (playbook recommendations, plain wording), or a
+model with `--provider ollama` (inputs it keeps failing are dropped and counted as `rejected`). Offices are split
+by UKO into train / val / test (80 / 10 / 10, fixed seed), so the test set holds offices never seen in training.
+The feature windows need a year of history, so on `ml/data` the dataset starts in March 2026 (8 month-ends,
+1 024 examples; 36 weeks, 4 608 examples); the longest example is about 19 000 characters, within the
+8 192-token context. EWS alerts come from one `run_ews.py --output` run over the whole history; on an earlier
+date an alert counts if it was detected by then, and as active if it was still seen after it.
+
+```bash
+python ml/scripts/run_ews.py --output ml/reports/ews_alerts.json
+python ml/scripts/build_finetune_dataset.py --ews-alerts ml/reports/ews_alerts.json   # -> ml/finetune/data/
+```
+
+Writes `train.jsonl`, `val.jsonl`, `test.jsonl` (`{"messages": [...], "meta": {...}}` per line) and
+`stats.json` (counts, dates, attempts, most used recommendations) to `ml/finetune/data/`, which is not committed.
+
 **Model choice.** Candidates compared for Indonesian quality, cost, structured output and where data goes:
 
 | Candidate | Indonesian | Cost | Structured output | Data / deployment |
@@ -291,10 +324,11 @@ docker compose --profile llm run --rm llm                              # EWS -> 
 | Gemini API | very good | free tier, then per token | native JSON schema | sent to Google |
 | Claude API | very good | per token | tool use / JSON | sent to Anthropic; the team agreed not to put Claude on the VPS |
 
-**Approach.** Prompting with one few-shot example plus schema-constrained decoding, not fine-tuning: the task is
-interpretation of numbers already computed, the output shape is enforced by the schema and the validator,
-and there is no labelled set of expert summaries to fine-tune (LoRA) on. The adapter keeps the provider
-swappable (`OLLAMA_MODEL`, or a new client class).
+**Approach.** Prompting with one few-shot example plus schema-constrained decoding; the output shape is enforced
+by the schema and the validator. Fine-tuning (LoRA) uses the dataset above: there is still no set of expert-written
+summaries, so with the template as the teacher the model learns the validated format and the playbook ranking,
+while the wording stays as plain as the template's. The adapter keeps the provider swappable (`OLLAMA_MODEL`, or a
+new client class).
 
 ## Exploratory data analysis
 
@@ -352,16 +386,19 @@ scripts/llm/
 ├── metrics.py             # metric values on a date, MoM / YTD changes
 ├── inputs.py              # input builder: cluster stats, EWS alerts, urgency, trend, LLM view
 ├── prompt.py              # system prompt, few-shot example, retry message
+├── playbook.py            # operational playbook: load + check, fit and rank actions per UKO
 ├── clients.py             # Ollama adapter, rule-based template
 ├── schema.py              # output schema, validation, normalisation
 ├── consistency.py         # numbers used correctly: median comparison, limits, MoM / YTD
 ├── generate.py            # ask -> validate -> retry -> template fallback
-└── ingest.py              # backend /api/ingest/runs payload
+├── ingest.py              # backend /api/ingest/runs payload
+└── finetune.py            # fine-tuning dataset: chat examples per UKO and date, split by UKO
 scripts/run_llm.py         # CLI: build inputs, generate, write, post
+scripts/build_finetune_dataset.py # CLI: train / val / test JSONL for fine-tuning
 scripts/post_clustering.py # CLI: assign with the committed model + post to the backend
 notebooks/eda.ipynb
 tests/test_datagen.py, tests/test_ews.py, tests/test_ews_thresholds.py, tests/test_eda.py, tests/test_clustering.py,
-tests/test_clustering_validation.py, tests/test_post_clustering.py, tests/test_llm.py
+tests/test_clustering_validation.py, tests/test_post_clustering.py, tests/test_llm.py, tests/test_llm_finetune.py
 ```
 
 The CI job `ML unit tests (EWS thresholds)` runs the whole `ml/tests` suite on every pull request and on

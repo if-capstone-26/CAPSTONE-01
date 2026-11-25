@@ -15,13 +15,16 @@ from typing import Protocol
 from .config import (
     CONTEXT_TOKENS,
     MAX_INSIGHT_CHARS,
+    MAX_RECOMMENDATIONS,
     OLLAMA_TIMEOUT_SECONDS,
     PROMPT_VERSION,
     SEED,
     TEMPERATURE,
     ACTIONS,
     OllamaSettings,
+    max_urgency,
 )
+from .playbook import flagged as is_flagged
 from .schema import to_model
 
 URGENCY_TEXT = {"critical": "perlu tindakan segera", "warning": "perlu diperhatikan", "info": "dalam batas wajar"}
@@ -111,15 +114,8 @@ def template_output(payload: dict) -> dict:
     if flagged:
         names = ", ".join(f"{m['label']} {m['display']['value']}" for m in flagged[:3])
         summary = f"{payload['uko']['name']} ({payload['cluster']['label']}): perhatian utama pada {names}."
-        recommendations = [
-            {"title": ACTIONS[m["key"]], "related_metrics": [m["key"]], "priority": i, "urgency": m["urgency"]}
-            for i, m in enumerate(flagged[:3], start=1)
-        ]
     else:
         summary = f"{payload['uko']['name']}: semua metrik dalam batas wajar."
-        recommendations = [
-            {"title": KEEP_GOING, "related_metrics": [metrics[0]["key"]], "priority": 1, "urgency": "info"}
-        ]
     return {
         "uko_code": payload["uko"]["code"],
         "as_of": payload["as_of"],
@@ -129,5 +125,36 @@ def template_output(payload: dict) -> dict:
         "metrics": [
             {"key": m["key"], "urgency": m["urgency"], "trend": m["trend"], "insight": insight(m)} for m in metrics
         ],
-        "recommendations": recommendations,
+        "recommendations": template_recommendations(payload, flagged),
     }
+
+
+def template_recommendations(payload: dict, flagged: list[dict]) -> list[dict]:
+    """The top playbook candidates (only those about a warning / critical metric when the UKO has one); without
+    any, the standard action of each flagged metric, or keep going."""
+    by_key = {m["key"]: m for m in payload["metrics"]}
+    candidates = payload.get("actions", [])
+    if flagged:
+        candidates = [a for a in candidates if is_flagged(a, by_key)]
+    picked = [(a["action"], a["related_metrics"]) for a in candidates[:MAX_RECOMMENDATIONS]]
+    if not picked:
+        picked = [(ACTIONS[m["key"]], [m["key"]]) for m in flagged[:MAX_RECOMMENDATIONS]]
+    if not picked:
+        picked = [(KEEP_GOING, [payload["metrics"][0]["key"]])]
+    return [
+        {"title": title, "related_metrics": keys, "priority": i,
+         "urgency": max_urgency(by_key[key]["urgency"] for key in keys)}
+        for i, (title, keys) in enumerate(picked, start=1)
+    ]
+
+
+PROVIDERS = ("ollama", "template")
+
+
+def make_client(provider: str) -> Client:
+    """The client of a --provider value; an Ollama client is checked first (server up, model pulled)."""
+    if provider == "template":
+        return TemplateClient()
+    client = OllamaClient(OllamaSettings.from_env())
+    client.check()
+    return client

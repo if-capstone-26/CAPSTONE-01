@@ -21,17 +21,21 @@ from clustering.model import ClusterModel
 from .config import (
     ACTIONS,
     ALERT_RECENT_DAYS,
+    MANIFEST_PATH,
+    MAX_CANDIDATES,
     METRIC_BY_EWS_CODE,
     METRICS,
     SCORE_CRITICAL,
     SCORE_WARNING,
     STABLE_AMOUNT_CHANGE,
+    PLAYBOOK_PATH,
     STABLE_RATIO_CHANGE,
     LlmMetric,
     max_urgency,
 )
 from .formatting import change_text, decimal, numbers_in, relative, value_text
 from .metrics import metric_table
+from .playbook import Action, load_playbook, rank
 
 INFINITE_TEXT = "tidak terdefinisi (penyebut ≤ 0)"
 NO_LIMIT = "tidak ada"
@@ -50,6 +54,7 @@ class Context:
     scores: pd.DataFrame
     lends: pd.Series
     alerts: pd.DataFrame
+    playbook: tuple[Action, ...]
 
 
 def load_alerts(path: Path | None) -> list[dict]:
@@ -60,15 +65,18 @@ def load_alerts(path: Path | None) -> list[dict]:
 
 
 def recent_alerts(alerts: list[dict], as_of: pd.Timestamp) -> pd.DataFrame:
-    """Alerts still active, or last seen within ALERT_RECENT_DAYS, on metrics of the LLM catalogue."""
+    """Alerts on metrics of the LLM catalogue that were detected by `as_of` and still active on it, or last seen
+    within ALERT_RECENT_DAYS before it. The alerts may come from a later EWS run (e.g. for an earlier position
+    date of the fine-tuning dataset): an alert seen after `as_of` was ongoing on it, so it counts as active."""
     columns = ["ukoCode", "metric", "rule", "severity", "detectedOn", "lastSeenOn", "isActive", "title"]
     frame = pd.DataFrame(alerts, columns=columns)
     if frame.empty:
         return frame
     since = as_of - pd.Timedelta(days=ALERT_RECENT_DAYS)
-    seen = pd.to_datetime(frame["lastSeenOn"])
-    keep = (frame["isActive"] | (seen >= since)) & (seen <= as_of) & frame["metric"].isin(METRIC_BY_EWS_CODE)
+    detected, seen = pd.to_datetime(frame["detectedOn"]), pd.to_datetime(frame["lastSeenOn"])
+    keep = (detected <= as_of) & (seen >= since) & frame["metric"].isin(METRIC_BY_EWS_CODE)
     frame = frame[keep].copy()
+    frame["isActive"] = frame["isActive"].astype(bool) | (seen[keep] > as_of)
     frame["key"] = frame["metric"].map(lambda code: METRIC_BY_EWS_CODE[code].key)
     return frame
 
@@ -79,7 +87,9 @@ def build_context(
     model: ClusterModel,
     as_of: pd.Timestamp,
     alerts: list[dict],
+    playbook: tuple[Action, ...] | None = None,
 ) -> Context:
+    """Shared state of one run; `playbook` defaults to ml/playbook/actions.yaml."""
     features = build_features(profile, series, as_of)
     return Context(
         as_of=as_of,
@@ -91,6 +101,7 @@ def build_context(
         scores=model.scores(features),
         lends=lending_offices(profile, series, as_of),
         alerts=recent_alerts(alerts, as_of),
+        playbook=load_playbook(PLAYBOOK_PATH, MANIFEST_PATH) if playbook is None else playbook,
     )
 
 
@@ -225,17 +236,27 @@ def metric_entry(ctx: Context, metric: LlmMetric, office: int) -> dict | None:
     }
 
 
+def candidate_actions(ctx: Context, office_type: str, metrics: list[dict]) -> list[dict]:
+    """The playbook actions that fit this UKO, most relevant first, at most MAX_CANDIDATES."""
+    by_key = {m["key"]: m for m in metrics}
+    return [
+        {"id": a.id, "action": a.action, "type": a.type, "related_metrics": a.related(by_key)}
+        for a in rank(ctx.playbook, office_type, metrics)[:MAX_CANDIDATES]
+    ]
+
+
 def build_input(ctx: Context, office: int) -> dict:
     """The LLM input for one UKO."""
     row = ctx.profile.loc[office]
     cluster = next(c for c in ctx.model.clusters if c.id == int(ctx.cluster_id[office]))
     metrics = [entry for m in METRICS if (entry := metric_entry(ctx, m, office)) is not None]
+    office_type = str(row["TIPE KANTOR"])
     alerts = ctx.alerts[ctx.alerts["ukoCode"] == str(office)] if not ctx.alerts.empty else ctx.alerts
     return {
         "uko": {
             "code": str(office),
             "name": str(row["NAMA_UKER"]),
-            "type": str(row["TIPE KANTOR"]),
+            "type": office_type,
             "area": str(row["NAMA AREA"]),
         },
         "as_of": str(ctx.as_of.date()),
@@ -258,6 +279,7 @@ def build_input(ctx: Context, office: int) -> dict:
             }
             for alert in alerts.itertuples()
         ],
+        "actions": candidate_actions(ctx, office_type, metrics),
     }
 
 
@@ -289,6 +311,9 @@ def llm_view(payload: dict) -> dict:
             for m in payload["metrics"]
         ],
         "ews_alerts": payload["ews_alerts"],
+        "kandidat_tindakan": [
+            {"tindakan": a["action"], "metrik": a["related_metrics"]} for a in payload.get("actions", [])
+        ],
     }
 
 

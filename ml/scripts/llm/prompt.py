@@ -16,9 +16,11 @@ Aturan:
    dibandingkan dengan median klaster dan/atau perubahannya, dan alasannya (urgency_basis) bila ada.
 5. "summary" satu sampai dua kalimat: kondisi UKO secara keseluruhan, utamakan metrik critical lalu warning.
 6. "recommendations" 1 sampai 3 tindakan konkret yang bisa dilakukan pimpinan UKO, diurutkan priority 1, 2, 3
-   (1 = paling mendesak), masing-masing terkait metrik yang urgency-nya paling tinggi. "title" berupa kalimat
-   perintah singkat yang berangkat dari "contoh_tindakan" metrik terkait (boleh diperinci, jangan bertentangan
-   dan jangan mengarang istilah). Bila semua metrik info, beri rekomendasi menjaga kinerja.
+   (1 = paling mendesak), masing-masing terkait metrik yang urgency-nya paling tinggi. Pilih dari
+   "kandidat_tindakan" (playbook operasional, sudah diurutkan dari yang paling relevan): salin "tindakan" sebagai
+   "title" dan "metrik" sebagai "related_metrics". Bila kandidat_tindakan kosong, "title" berupa kalimat perintah
+   singkat dari "contoh_tindakan" metrik terkait; bila semua metrik info, beri rekomendasi menjaga kinerja.
+   Jangan mengarang istilah atau tindakan di luar input.
 7. Arah metrik: "higher_is_better" berarti naik itu baik (DPK, kredit); "lower_is_better" berarti turun itu baik.
    Untuk metrik lower_is_better tulis "menekan" / "menurunkan", jangan "memaksimalkan".
 8. Jangan membandingkan angka sendiri. Posisi terhadap median klaster sudah ada di field "dibanding_median":
@@ -54,6 +56,11 @@ EXAMPLE_INPUT = {
          "contoh_tindakan": "Geser komposisi dana ke tabungan dan giro (CASA) untuk menekan CoF."},
     ],
     "ews_alerts": [],
+    "kandidat_tindakan": [
+        {"tindakan": "Tawarkan perpanjangan deposito jatuh tempo dengan rate normal, bukan special rate.",
+         "metrik": ["cof", "dpk"]},
+        {"tindakan": "Geser komposisi dana ke tabungan dan giro (CASA) untuk menekan CoF.", "metrik": ["cof"]},
+    ],
 }
 
 EXAMPLE_OUTPUT = {
@@ -63,10 +70,10 @@ EXAMPLE_OUTPUT = {
     },
     "summary": "DPK tumbuh +6,4% YTD, namun CoF 3,9% di atas batas 3,5% dan tertinggi ke-2 di klasternya.",
     "recommendations": [
+        {"title": "Tawarkan perpanjangan deposito jatuh tempo dengan rate normal, bukan special rate.",
+         "related_metrics": ["cof", "dpk"], "priority": 1},
         {"title": "Geser komposisi dana ke tabungan dan giro (CASA) untuk menekan CoF.",
-         "related_metrics": ["cof"], "priority": 1},
-        {"title": "Tinjau ulang nasabah deposito dengan special rate yang jatuh tempo bulan ini.",
-         "related_metrics": ["cof", "dpk"], "priority": 2},
+         "related_metrics": ["cof"], "priority": 2},
     ],
 }
 
@@ -75,12 +82,18 @@ def as_json(value: dict) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
-def build_messages(view: dict, previous: str | None = None, errors: list[str] | None = None) -> list[dict]:
-    """Chat messages for one UKO; on a retry, the rejected answer and its errors are appended."""
-    messages = [
-        {"role": "system", "content": SYSTEM},
+def build_messages(
+    view: dict, previous: str | None = None, errors: list[str] | None = None, few_shot: bool = True
+) -> list[dict]:
+    """Chat messages for one UKO; on a retry, the rejected answer and its errors are appended. Without
+    `few_shot` (fine-tuning data, and a fine-tuned model) the worked example is left out."""
+    example = [
         {"role": "user", "content": as_json(EXAMPLE_INPUT)},
         {"role": "assistant", "content": as_json(EXAMPLE_OUTPUT)},
+    ]
+    messages = [
+        {"role": "system", "content": SYSTEM},
+        *(example if few_shot else []),
         {"role": "user", "content": as_json(view)},
     ]
     if previous is not None and errors:
