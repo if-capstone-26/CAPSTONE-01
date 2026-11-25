@@ -2,7 +2,7 @@ import { getUrgency } from "./clusterText";
 
 export default function ClusterCard({ cluster, selected, onSelect }) {
   const urgency = getUrgency(cluster.urgency);
-  const empty = cluster.units.length === 0;
+  const empty = cluster.count === 0;
   const frame = selected
     ? "border-bri-nusantara bg-blue-50 ring-1 ring-bri-nusantara"
     : "border-slate-200 bg-white hover:border-slate-300";
@@ -23,7 +23,7 @@ export default function ClusterCard({ cluster, selected, onSelect }) {
         </span>
         <span className={`min-h-15 text-sm font-semibold ${empty ? "text-slate-400" : "text-slate-900"}`}>{cluster.label}</span>
         <span className="mt-auto flex items-baseline gap-1">
-          <span className={`text-xl font-semibold ${empty ? "text-slate-400" : "text-slate-900"}`}>{cluster.units.length}</span>
+          <span className={`text-xl font-semibold ${empty ? "text-slate-400" : "text-slate-900"}`}>{cluster.count}</span>
           <span className={`text-xs ${empty ? "text-slate-400" : "text-slate-500"}`}>unit kerja</span>
         </span>
       </span>

@@ -10,16 +10,16 @@ function urgencyRank(urgency) {
 export function sortClusters(clusters) {
   return [...clusters].sort(
     (a, b) =>
-      Number(b.units.length > 0) - Number(a.units.length > 0) ||
+      Number(b.count > 0) - Number(a.count > 0) ||
       urgencyRank(a.urgency) - urgencyRank(b.urgency) ||
-      b.units.length - a.units.length ||
+      b.count - a.count ||
       a.id - b.id
   );
 }
 
 export function countUnitsByUrgency(clusters) {
   const counts = Object.fromEntries(URGENCY_ORDER.map((urgency) => [urgency, 0]));
-  for (const cluster of clusters) counts[cluster.urgency] = (counts[cluster.urgency] ?? 0) + cluster.units.length;
+  for (const cluster of clusters) counts[cluster.urgency] = (counts[cluster.urgency] ?? 0) + cluster.count;
   return counts;
 }
 
@@ -32,22 +32,33 @@ function toClusterUnit(uko) {
   };
 }
 
+function toClusterBase(cluster) {
+  return { id: cluster.id, label: cluster.label, urgency: cluster.urgency, anomalies: cluster.anomalies ?? [] };
+}
+
+function toOverview(run, totalUko, items) {
+  const clusters = sortClusters(items);
+  return { asOf: run.asOf, unitCount: totalUko, clusters, counts: countUnitsByUrgency(clusters) };
+}
+
 export function toAreaClusters({ run, totalUko, clusters }) {
-  const items = sortClusters(
+  return toOverview(
+    run,
+    totalUko,
+    clusters.map((cluster) => ({ ...toClusterBase(cluster), count: cluster.ukos.length, units: cluster.ukos.map(toClusterUnit) }))
+  );
+}
+
+export function toRegionClusters({ run, totalUko, clusters }) {
+  return toOverview(
+    run,
+    totalUko,
     clusters.map((cluster) => ({
-      id: cluster.id,
-      label: cluster.label,
-      urgency: cluster.urgency,
-      anomalies: cluster.anomalies ?? [],
-      units: cluster.ukos.map(toClusterUnit),
+      ...toClusterBase(cluster),
+      count: cluster.ukoCount,
+      areas: cluster.byArea.map((item) => ({ code: item.key, name: item.name, count: item.count })),
     }))
   );
-  return {
-    asOf: run.asOf,
-    unitCount: totalUko,
-    clusters: items,
-    counts: countUnitsByUrgency(items),
-  };
 }
 
 export function toUkoCluster({ run, cluster, urgency, anomalies }) {
