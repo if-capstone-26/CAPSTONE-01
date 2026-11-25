@@ -91,12 +91,27 @@ services:
         condition: service_healthy
     restart: "no"
 
+  forecast:
+    profiles: ["jobs"]
+    build:
+      context: ./ml
+      dockerfile: Dockerfile.forecast
+    environment:
+      INGEST_API_KEY: ${INGEST_API_KEY:-}
+    volumes:
+      - ./ml/data:/app/data:ro
+    command: ["python", "scripts/run_forecast.py", "--report", "/tmp/forecast_evaluation.md", "--post", "http://backend:3000/api/ingest/forecasts"]
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: "no"
+
   frontend:
     build:
       context: ./frontend
       args:
         VITE_API_URL: http://localhost:${BACKEND_PORT:-3000}/api
-        VITE_USER_ID: ${VITE_USER_ID:-4}
+        VITE_USER_ID: ${VITE_USER_ID:-}
     ports:
       - "${FRONTEND_PORT:-8080}:80"
     depends_on:

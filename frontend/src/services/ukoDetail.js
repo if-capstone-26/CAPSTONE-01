@@ -33,7 +33,8 @@ export function getUnitTypeLabel(name) {
   return findUnitType(name).label;
 }
 
-function nextDay(date) {
+/** The calendar day after a YYYY-MM-DD date. */
+export function nextDay(date) {
   const day = new Date(`${date}T00:00:00Z`);
   day.setUTCDate(day.getUTCDate() + 1);
   return day.toISOString().slice(0, 10);

@@ -67,6 +67,7 @@ export default function TrendPanel({ charts, period, selection, onChange, hasCor
           <LineTrendChart
             title={trend.title}
             points={trend.points}
+            forecast={trend.forecast}
             axis={trend.axis}
             target={trend.target}
             targetLabel={trend.targetLabel}

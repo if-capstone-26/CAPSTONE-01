@@ -54,6 +54,7 @@ function detail(
     },
     loanBreakdown: {},
     ratios: [],
+    forecasts: {},
   };
 }
 
