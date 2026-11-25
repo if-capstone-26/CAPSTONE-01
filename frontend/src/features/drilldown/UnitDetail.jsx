@@ -2,6 +2,7 @@ import { ErrorRetry } from "../../components/common/AsyncState";
 import useAsync from "../../hooks/useAsync";
 import { getLatestSelection } from "../../services/selectionService";
 import { getConditionSummary, getUkoDashboard } from "../../services/ukoService";
+import UnitCluster from "../anomaly/UnitCluster";
 import UkoDashboard from "../uko/UkoDashboard";
 import DetailNav from "./DetailNav";
 import SelectedActions from "./SelectedActions";
@@ -25,7 +26,12 @@ export default function UnitDetail({ unitCode, areaName, fallbackName, onBack })
         summary={summary.data}
         onRetrySummary={summary.reload}
         top={<DetailNav areaName={areaName} unitName={data.unit.name} onBack={onBack} />}
-        beforePeriod={<StatusReasons status={data.status} alerts={data.alerts} />}
+        beforePeriod={
+          <>
+            <StatusReasons status={data.status} alerts={data.alerts} />
+            <UnitCluster unitCode={unitCode} />
+          </>
+        }
         actions={<SelectedActions state={selection.state} selection={selection.data} onRetry={selection.reload} />}
       />
     );
