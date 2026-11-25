@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import TopBar from "./components/layout/TopBar";
 import AreaPage from "./features/area/AreaPage";
 import LoginPage from "./features/auth/LoginPage";
+import RegionalPage from "./features/regional/RegionalPage";
 import { SessionContext } from "./features/auth/SessionContext";
 import UkoPage from "./features/uko/UkoPage";
 import useAsync from "./hooks/useAsync";
@@ -65,6 +66,7 @@ export default function App() {
 function Dashboard({ user }) {
   if (user.uko) return <UkoPage user={user} />;
   if (user.role === "area") return <AreaPage user={user} />;
+  if (user.role === "regional") return <RegionalPage user={user} />;
 
   return (
     <div className="min-h-screen bg-slate-50">

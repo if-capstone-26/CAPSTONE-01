@@ -8,9 +8,9 @@ const FILTERS = [
   { id: "normal", icon: CircleCheck, iconWrap: "bg-green-600 text-white" },
 ];
 
-export default function StatusFilters({ counts, value, onChange }) {
+export default function StatusFilters({ counts, value, onChange, allLabel, label = "Filter status EWS" }) {
   return (
-    <div role="group" aria-label="Filter status EWS" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <div role="group" aria-label={label} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
       {FILTERS.map((filter) => {
         const active = filter.id === value;
         const Icon = filter.icon;
@@ -29,7 +29,7 @@ export default function StatusFilters({ counts, value, onChange }) {
             </span>
             <span>
               <span className="block text-xl font-bold leading-tight text-bri-navy">{counts[filter.id] ?? 0}</span>
-              <span className="block text-sm text-slate-700">{filterLabel(filter.id)}</span>
+              <span className="block text-sm text-slate-700">{filter.id === "semua" && allLabel ? allLabel : filterLabel(filter.id)}</span>
             </span>
           </button>
         );
