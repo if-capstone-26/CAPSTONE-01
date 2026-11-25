@@ -62,7 +62,7 @@ function UnitRow({ unit, onSelect }) {
   );
 }
 
-function AmountCell({ item, emptyNote }) {
+export function AmountCell({ item, emptyNote }) {
   const text = describeAmount(item, { emptyNote });
   return (
     <td className="px-4 py-2.5">
@@ -73,7 +73,7 @@ function AmountCell({ item, emptyNote }) {
   );
 }
 
-function RiskCell({ item }) {
+export function RiskCell({ item }) {
   const text = describeRisk(item, { emptyNote: "tidak berlaku" });
   return (
     <td className="px-4 py-2.5">
