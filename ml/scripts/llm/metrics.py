@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 from clustering.features import check_daily, load_series, ratio, window
-from ews.series import load_wide
+from ews.series import load_daily
 
 from .config import FLOW_DAYS, METRICS
 
@@ -23,7 +23,7 @@ def load_llm_series(data_dir: Path) -> tuple[pd.DataFrame, dict[str, pd.DataFram
     """The clustering's raw daily frames plus the NPL and Kol-2 balances."""
     profile, series = load_series(data_dir)
     for name, relative in EXTRA_SOURCES.items():
-        frame = load_wide(data_dir, relative, profile.index)
+        frame = load_daily(data_dir, relative, profile.index)
         check_daily(name, frame)
         series[name] = frame
     return profile, series
