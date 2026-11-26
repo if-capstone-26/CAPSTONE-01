@@ -1,37 +1,22 @@
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { readCsv, resolveMlDataDir } from '../uko/data/ml-csv.js';
+import { resolveMlDataDir } from '../uko/data/ml-csv.js';
+import {
+  RKAP_AREA_FILE,
+  RkapPlan,
+  RkapTargets,
+  readRkapTable,
+} from '../uko/data/rkap-csv.js';
 
-export const RKAP_FILE = 'rkap/rkap_area_bulanan.csv';
-
-const METRICS = {
-  'DPK IWS': 'dpkIws',
-  'DPK NWS': 'dpkNws',
-  'TOTAL OS': 'totalOs',
-} as const;
-
-export type TargetMetric = (typeof METRICS)[keyof typeof METRICS];
-export type AreaTargets = Partial<Record<TargetMetric, number>>;
+export const RKAP_FILE = RKAP_AREA_FILE;
+export type { TargetMetric } from '../uko/data/rkap-csv.js';
+export type AreaTargets = RkapTargets;
 /** One area's RKAP targets keyed by month (YYYY-MM). */
-export type AreaPlan = Map<string, AreaTargets>;
+export type AreaPlan = RkapPlan;
 
 /** Reads the monthly RKAP targets per area name; empty when ml/data has no RKAP table. */
 export function readRkapPlans(dir: string): Map<string, AreaPlan> {
-  const plans = new Map<string, AreaPlan>();
-  if (!existsSync(join(dir, RKAP_FILE))) return plans;
-  for (const row of readCsv(dir, RKAP_FILE)) {
-    const metric = METRICS[row['INDIKATOR'] as keyof typeof METRICS];
-    const target = Number(row['TARGET']);
-    if (!metric || !Number.isFinite(target)) continue;
-    const plan = plans.get(row['NAMA AREA']) ?? new Map<string, AreaTargets>();
-    const month = plan.get(row['BULAN']) ?? {};
-    month[metric] = target;
-    plan.set(row['BULAN'], month);
-    plans.set(row['NAMA AREA'], plan);
-  }
-  return plans;
+  return readRkapTable(dir, RKAP_FILE, 'NAMA AREA');
 }
 
 @Injectable()

@@ -21,12 +21,14 @@ AREA_COL = "NAMA AREA"
 
 # Synthetic monthly RKAP targets per area (lookup table, not daily): see datagen/rkap.py.
 RKAP_TABLE = "rkap/rkap_area_bulanan.csv"
+# The same targets split over the offices of each area by their share of the base balance.
+RKAP_UKO_TABLE = "rkap/rkap_uko_bulanan.csv"
 RKAP_METRICS = ("DPK IWS", "DPK NWS", "TOTAL OS")
 RKAP_INDICATOR_COL = "INDIKATOR"
 RKAP_MONTH_COL = "BULAN"
 RKAP_TARGET_COL = "TARGET"
 # Tables without a date per row; every other table is daily, long and key-only.
-LOOKUP_TABLES = (PROFILE_TABLE, RKAP_TABLE)
+LOOKUP_TABLES = (PROFILE_TABLE, RKAP_TABLE, RKAP_UKO_TABLE)
 
 DAYS_PER_YEAR = 365
 BUSINESS_DAYS_PER_YEAR = 250

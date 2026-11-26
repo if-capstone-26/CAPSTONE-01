@@ -5,6 +5,7 @@ import {
   fixtureBalance,
   fixtureDates,
   fixtureLoan,
+  FIXTURE_TARGETS,
   fixtureRatio,
   writeMlFixture,
 } from '../testing/ml-fixture.js';
@@ -45,6 +46,34 @@ describe('CsvUkoRepository', () => {
     expect(kpi?.value).toBe(fixtureBalance('1002', last));
     expect(kpi?.target).toBeUndefined();
     expect(record?.periods['dtd'].trends.dpk.target).toBeNull();
+  });
+
+  it('puts the RKAP targets of the data month on the DPK and Total OS KPIs', async () => {
+    const record = await repository.findByCode('1001');
+    expect(record?.targets).toEqual({
+      dpkIws: FIXTURE_TARGETS['DPK IWS'],
+      dpkNws: FIXTURE_TARGETS['DPK NWS'],
+      totalOs: FIXTURE_TARGETS['TOTAL OS'],
+    });
+    for (const id of ['dtd', 'mtd', 'mom', 'ytd', 'yoy']) {
+      const kpis = record?.periods[id].kpis ?? [];
+      expect(kpis.find((k) => k.id === 'dpk')?.target).toBe(
+        FIXTURE_TARGETS['DPK IWS'],
+      );
+      expect(kpis.find((k) => k.id === 'kredit')?.target).toBe(
+        FIXTURE_TARGETS['TOTAL OS'],
+      );
+      expect(kpis.find((k) => k.id === 'ckpn')?.target).toBeUndefined();
+    }
+  });
+
+  it('leaves targets empty for an office without an RKAP plan', async () => {
+    const record = await repository.findByCode('1002');
+    expect(record?.targets).toEqual({
+      dpkIws: null,
+      dpkNws: null,
+      totalOs: null,
+    });
   });
 
   it('compares the DtD KPI with the previous day balance', async () => {

@@ -70,6 +70,13 @@ export interface Trend {
   points: TrendPoint[];
 }
 
+/** The office's RKAP targets for the month of its latest data; null where it has none. */
+export interface UkoTargets {
+  dpkIws: number | null;
+  dpkNws: number | null;
+  totalOs: number | null;
+}
+
 export interface UkoDetail {
   uko: UkoSummary;
   period: Period;
@@ -81,6 +88,7 @@ export interface UkoDetail {
   loanBreakdown: Record<string, Trend>;
   ratios: Ratio[];
   forecasts: Record<string, ForecastPoint>;
+  targets: UkoTargets;
 }
 
 /** A financial ratio in percent with its change in percentage points; null when not applicable. */
@@ -105,5 +113,6 @@ export interface UkoPeriodSlice {
 export interface UkoRecord {
   uko: UkoSummary;
   defaultPeriod: string;
+  targets?: UkoTargets;
   periods: Record<string, UkoPeriodSlice>;
 }

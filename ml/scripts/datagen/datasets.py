@@ -17,7 +17,7 @@ from .layout import key_only, to_long
 from .loan import LoanResult
 from .products import DPK_PRODUCTS, LOAN_SEGMENTS
 from .rates import RateScenario
-from .rkap import RkapPlan, rkap_frame
+from .rkap import RkapPlan, rkap_frame, rkap_uko_frame
 from .scenarios import SCENARIOS, OfficeProfiles
 
 # Published DPK tables as sums of leaf products (IWS = korporasi + retail, NWS = retail only).
@@ -121,14 +121,17 @@ def profile_table(sim: Simulation) -> dict[str, pd.DataFrame]:
 
 
 def rkap_table(sim: Simulation) -> dict[str, pd.DataFrame]:
-    """Monthly RKAP targets per area, grown from the same rounded balances the DPK and loan tables publish."""
+    """Monthly RKAP targets per area and per office, grown from the rounded balances the DPK and loan tables publish."""
     dpk = to_rupiah(sim.dpk.balance)
     balances = {
         "DPK IWS": dpk[:, [DPK_PRODUCTS.index(p) for p in DPK_TABLES["DPK IWS"]], :].sum(axis=1),
         "DPK NWS": dpk[:, [DPK_PRODUCTS.index(p) for p in DPK_TABLES["DPK NWS"]], :].sum(axis=1),
         "TOTAL OS": to_rupiah(sim.loans.outstanding).sum(axis=1),
     }
-    return {cfg.RKAP_TABLE: rkap_frame(sim.rkap, sim.offices, sim.calendar, balances)}
+    return {
+        cfg.RKAP_TABLE: rkap_frame(sim.rkap, sim.offices, sim.calendar, balances),
+        cfg.RKAP_UKO_TABLE: rkap_uko_frame(sim.rkap, sim.offices, sim.calendar, balances),
+    }
 
 
 TABLE_BUILDERS = (dpk_tables, loan_tables, finance_and_ratio_tables, rate_table, profile_table, rkap_table)

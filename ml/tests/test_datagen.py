@@ -19,7 +19,7 @@ from datagen.hierarchy import build_hierarchy, office_groups  # noqa: E402
 from datagen.layout import key_only, to_long, to_wide, with_office_meta  # noqa: E402
 from datagen.loan import monthly_allowance_charge  # noqa: E402
 from datagen.rates import bi_rate_path, smooth_toward  # noqa: E402
-from datagen.rkap import RKAP_GROWTH, base_day  # noqa: E402
+from datagen.rkap import RKAP_GROWTH, base_day, split_by_office  # noqa: E402
 from datagen.scenarios import SCENARIOS, logistic_path  # noqa: E402
 from datagen.shocks import (  # noqa: E402
     FactorLoadings, JumpDraws, garch_returns, hierarchical_shocks, standardized_t,
@@ -223,6 +223,39 @@ class DatasetTest(unittest.TestCase):
                 ].item()
                 self.assertGreaterEqual(target / base - 1, low - 1e-9)
                 self.assertLessEqual(target / base - 1, high + 1e-9)
+
+    def test_office_targets_add_up_to_the_area_target(self):
+        area = self.tables[cfg.RKAP_TABLE]
+        uko = self.tables[cfg.RKAP_UKO_TABLE]
+        profile = self.tables[cfg.PROFILE_TABLE].set_index(cfg.OFFICE_KEY)
+        self.assertEqual(
+            list(uko.columns), [cfg.OFFICE_KEY, cfg.RKAP_INDICATOR_COL, cfg.RKAP_MONTH_COL, cfg.RKAP_TARGET_COL]
+        )
+        keys = [cfg.AREA_COL, cfg.RKAP_INDICATOR_COL, cfg.RKAP_MONTH_COL]
+        summed = (
+            uko.assign(**{cfg.AREA_COL: uko[cfg.OFFICE_KEY].map(profile[cfg.AREA_COL])})
+            .groupby(keys)[cfg.RKAP_TARGET_COL]
+            .sum()
+        )
+        expected = area.set_index(keys)[cfg.RKAP_TARGET_COL]
+        pd.testing.assert_series_equal(summed.sort_index(), expected.sort_index(), check_names=False)
+
+    def test_offices_without_a_base_balance_get_no_target(self):
+        uko = self.tables[cfg.RKAP_UKO_TABLE]
+        profile = self.tables[cfg.PROFILE_TABLE]
+        kantor_kas = set(profile.loc[profile["TIPE KANTOR"] == cfg.KANTOR_KAS, cfg.OFFICE_KEY])
+        regional = set(profile.loc[profile["TIPE KANTOR"] == cfg.REGIONAL_OFFICE, cfg.OFFICE_KEY])
+        self.assertFalse(set(uko.loc[uko[cfg.RKAP_INDICATOR_COL] == "TOTAL OS", cfg.OFFICE_KEY]) & kantor_kas)
+        self.assertFalse(set(uko[cfg.OFFICE_KEY]) & regional)
+        late = set(profile.loc[profile["TANGGAL_BUKA"] > "2025-01-01", cfg.OFFICE_KEY])
+        in_2025 = set(uko.loc[uko[cfg.RKAP_MONTH_COL].str.startswith("2025-"), cfg.OFFICE_KEY])
+        self.assertTrue(late)
+        self.assertFalse(in_2025 & late)
+
+    def test_split_by_office_is_proportional_and_exact(self):
+        parts = split_by_office(1000, np.array([1.0, 2.0, 0.5]))
+        self.assertEqual(int(parts.sum()), 1000)
+        self.assertEqual(parts.tolist(), [285, 573, 142])
 
     def test_adding_the_rkap_stream_keeps_the_other_streams(self):
         before = np.random.SeedSequence(cfg.SEED).spawn(4)

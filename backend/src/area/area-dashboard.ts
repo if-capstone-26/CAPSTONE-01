@@ -19,8 +19,8 @@ function kpi(detail: UkoDetail, id: string): Kpi | undefined {
   return detail.kpis.find((item) => item.id === id);
 }
 
-function amount(item: Kpi | undefined): AmountValue {
-  return { value: item?.value ?? 0, target: item?.target ?? null };
+function amount(item: Kpi | undefined, target: number | null): AmountValue {
+  return { value: item?.value ?? 0, target };
 }
 
 function risk(item: Kpi | undefined, id: 'kol2' | 'npl'): RiskValue {
@@ -47,9 +47,9 @@ export function toAreaUnit(detail: UkoDetail): AreaUnit {
     alerts: detail.alerts,
     dataAsOf: detail.uko.dataAsOf,
     hasLoans,
-    dpkIws: amount(kpi(detail, 'dpk')),
-    dpkNws: { value: dpkNws(detail), target: null },
-    totalOs: hasLoans ? amount(os) : null,
+    dpkIws: amount(kpi(detail, 'dpk'), detail.targets.dpkIws),
+    dpkNws: { value: dpkNws(detail), target: detail.targets.dpkNws },
+    totalOs: hasLoans ? amount(os, detail.targets.totalOs) : null,
     kol2: hasLoans ? risk(kpi(detail, 'kol2'), 'kol2') : null,
     npl: hasLoans ? risk(kpi(detail, 'npl'), 'npl') : null,
     ckpn: ckpn ? { value: ckpn.value, change: ckpn.change } : null,

@@ -45,13 +45,17 @@ Office (no deposits), CIR when NII <= 0, BOPO when operating income <= 0, and ev
 | `data/ratio/` | 1 | COF, COC, CIR, BOPO per office (`Kode uker, INDIKATOR_RASIO, TANGGAL, NILAI`) |
 | `data/rates/` | 1 | BI-Rate scenario, FTP, deposit rates and loan yields (bank-wide; `INDIKATOR, TANGGAL, NILAI`) |
 | `data/meta/` | 1 | `uko_profile.csv`: office lookup, one row per office: metadata columns, scenario (ground truth for evaluating clustering) and opening date |
-| `data/rkap/` | 1 | `rkap_area_bulanan.csv`: **synthetic** monthly RKAP targets per area for DPK IWS, DPK NWS and Total OS (`NAMA AREA, INDIKATOR, BULAN, TARGET`; `BULAN` is YYYY-MM) |
+| `data/rkap/` | 2 | **Synthetic** monthly RKAP targets for DPK IWS, DPK NWS and Total OS: `rkap_area_bulanan.csv` per area (`NAMA AREA, INDIKATOR, BULAN, TARGET`) and `rkap_uko_bulanan.csv` per office (`Kode uker, INDIKATOR, BULAN, TARGET`); `BULAN` is YYYY-MM |
 
-`rkap_area_bulanan.csv` is the one table that is neither daily nor keyed by office. RKAP is a plan set before the
+The two RKAP tables are the only ones besides the profile that are not daily. RKAP is a plan set before the
 year starts, so it ignores each office's scenario: every area gets a planned annual growth per metric and year drawn
 uniformly from 8–12% (own random stream, so the other tables do not change). The target for month m is the area's
 balance on 31 Dec of the year before (1 Jan 2025 for 2025) × (1 + growth)^(m/12). Replace it with the real RKAP at
-handover; the backend uses it for the area totals of the area and regional dashboards (unit targets stay empty).
+handover. `rkap_uko_bulanan.csv` splits each area target over the area's offices by their share of that base
+balance (whole Rupiah, the rounding leftover going to the largest office), so the office targets add up exactly to
+the area target. An office with no base balance gets no row: a Kantor Kas for Total OS, and an office not open yet at
+the base date (no 2025 target for offices opened during 2025). The backend uses the area table for the area totals and
+the office table for each unit (KPI cards, area grid, unit comparison).
 
 Metadata columns (in `uko_profile.csv` only): `Kode uker, NAMA_UKER, TIPE KANTOR, Kode Cabang, NAMA_CABANG, NAMA AREA,
 Region Lengkap, Status`.
@@ -186,8 +190,8 @@ stay unpredictable. `reports/ews_evaluation.md` backtests it.
 `history` follows the spec's status levels: Normal, Warning beyond μ ∓ 1σ, Critical beyond μ ∓ 2σ, with μ and σ
 taken from the office's own 12 months before the day, so stable series such as DPK NWS react to smaller moves than
 volatile corporate DPK. Its severity is the level on the alert's latest day. The spec's other half, achievement
-against the monthly RKAP target (warning below 100%, critical below 85%), is not implemented because ml/data has no per-office
-RKAP targets yet; the `drift` limits stand in for the maximum NPL and KOL2 until they arrive.
+against the monthly RKAP target (warning below 100%, critical below 85%), is not implemented yet: per-office
+RKAP targets now exist (`data/rkap/rkap_uko_bulanan.csv`, synthetic), but EWS does not use them; the `drift` limits stand in for the maximum NPL and KOL2.
 
 Limits are internal assumptions taken from the healthy ranges above, not regulation. `band` catches sudden shocks
 and fires at about the same rate in every scenario; `drift` is what separates deteriorating offices. An alert

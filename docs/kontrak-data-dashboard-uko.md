@@ -125,7 +125,7 @@ Aturan akses (`backend/src/auth/jurisdiction.ts`):
 
 Kode area yang tidak ada dibalas `404`. Data tiap unit tetap diambil lewat aturan akses UKO, jadi unit di luar wilayah pengguna tidak pernah ikut terhitung.
 
-Yang dipakai dari tiap unit: nama, kode, status, peringatan EWS, DPK IWS (KPI `dpk`), DPK NWS (Tabungan + Giro NWS + Deposito NWS dari `dpkBreakdown`), serta Total OS, KOL2, NPL, dan CKPN dari KPI `kredit`, `kol2`, `npl`, dan `ckpn` (data `ml/data`). Unit tanpa KPI `kredit` dianggap tidak menyalurkan pinjaman. KOL2 dan NPL gabungan dihitung sebagai rata-rata tertimbang dengan Total OS tiap unit. Target RKAP total area (DPK IWS, DPK NWS, Total OS) diambil dari `ml/data/rkap/rkap_area_bulanan.csv` untuk bulan data terakhir area itu (`area.dataAsOf`). Isinya masih **simulasi** (pertumbuhan 8–12% per tahun per area), dipakai untuk persen capaian dan urutan "Pencapaian RKAP terendah" di perbandingan antar area. Target per unit kerja tetap `null` sampai ada RKAP per unit. Kalau tabel RKAP tidak ada, target total area juga `null`.
+Yang dipakai dari tiap unit: nama, kode, status, peringatan EWS, DPK IWS (KPI `dpk`), DPK NWS (Tabungan + Giro NWS + Deposito NWS dari `dpkBreakdown`), serta Total OS, KOL2, NPL, dan CKPN dari KPI `kredit`, `kol2`, `npl`, dan `ckpn` (data `ml/data`). Unit tanpa KPI `kredit` dianggap tidak menyalurkan pinjaman. KOL2 dan NPL gabungan dihitung sebagai rata-rata tertimbang dengan Total OS tiap unit. Target RKAP total area (DPK IWS, DPK NWS, Total OS) diambil dari `ml/data/rkap/rkap_area_bulanan.csv` untuk bulan data terakhir area itu (`area.dataAsOf`). Isinya masih **simulasi** (pertumbuhan 8–12% per tahun per area), dipakai untuk persen capaian dan urutan "Pencapaian RKAP terendah" di perbandingan antar area. Target tiap unit kerja diambil dari `ml/data/rkap/rkap_uko_bulanan.csv` untuk bulan data terakhir unit itu: target area dibagi ke unit-unitnya sesuai porsi saldo awal tahun, jadi jumlahnya sama persis dengan target area. Unit tanpa saldo awal tidak punya target (`null`), misalnya Total OS Kantor Kas atau unit yang baru buka. `GET /uko/:code` juga mengirim `targets` (`dpkIws`, `dpkNws`, `totalOs`), dan KPI `dpk` serta `kredit` membawa `target` yang sama. Kalau tabel RKAP tidak ada, semua target `null`.
 
 Agregasinya ada di `backend/src/area/area-dashboard.ts`; frontend hanya memetakan hasilnya di `frontend/src/services/areaDashboardMapper.js`.
 
@@ -145,9 +145,9 @@ Agregasinya ada di `backend/src/area/area-dashboard.ts`; frontend hanya memetaka
       "status": { "level": "critical", "label": "Perlu tindakan", "activeAlerts": 1 },
       "alerts": [ { "id": "dpk-band-2026-10-30", "severity": "critical", "title": "…", "description": "…" } ],
       "dataAsOf": "2026-10-31T06:00:00+07:00",
-      "dpkIws":  { "value": 190000000000, "target": null },
-      "dpkNws":  { "value": 150000000000, "target": null },
-      "totalOs": { "value": 96954224383, "target": null },
+      "dpkIws":  { "value": 190000000000, "target": 97155498088 },
+      "dpkNws":  { "value": 150000000000, "target": 95048041648 },
+      "totalOs": { "value": 96954224383, "target": 95889594596 },
       "kol2": { "value": 8.45, "max": 5 },
       "npl":  { "value": 2.1, "max": 3 },
       "ckpn": { "value": 2848101907, "change": 900000000 } }

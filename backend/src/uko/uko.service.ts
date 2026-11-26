@@ -4,7 +4,9 @@ import { EwsService, toStatus } from '../ews/ews.service.js';
 import { ForecastsService } from '../forecasts/forecasts.service.js';
 import { UkoRepository } from './repositories/uko.repository.js';
 import { UkoAccessService } from './uko-access.service.js';
-import { Trend, UkoDetail, UkoSummary } from './uko.types.js';
+import { Trend, UkoDetail, UkoSummary, UkoTargets } from './uko.types.js';
+
+const NO_TARGETS: UkoTargets = { dpkIws: null, dpkNws: null, totalOs: null };
 
 /** Marks DPK points outside the band; monthly points match any day of that month. */
 function markDpkAnomalies(
@@ -77,6 +79,7 @@ export class UkoService {
       loanBreakdown: slice.loanBreakdown ?? {},
       ratios: slice.ratios ?? [],
       forecasts,
+      targets: record.targets ?? NO_TARGETS,
     };
   }
 }
