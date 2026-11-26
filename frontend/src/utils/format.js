@@ -96,6 +96,7 @@ export function formatDateRange(start, end) {
     return `${MONTH_SHORT[Number(startMonth) - 1]} ${startYear} – ${MONTH_SHORT[Number(endMonth) - 1]} ${endYear}`;
   }
   if (!startDay) return `${MONTH_SHORT[Number(startMonth) - 1]} – ${MONTH_SHORT[Number(endMonth) - 1]} ${endYear}`;
+  if (startYear !== endYear) return `${formatPointLabel(start)} ${startYear} – ${formatPointLabel(end)} ${endYear}`;
   if (startYear === endYear && startMonth === endMonth) return `${Number(startDay)} – ${formatPointLabel(end)}`;
   return `${formatPointLabel(start)} – ${formatPointLabel(end)}`;
 }

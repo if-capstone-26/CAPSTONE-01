@@ -2,11 +2,11 @@ import { MONTHLY_PERIODS } from "../../services/ukoDashboardMapper";
 import { formatPercentFlexible, formatPointLabel, formatRupiah } from "../../utils/format";
 
 const PERIOD_WORD = {
-  dtd: "7 hari",
+  dtd: "2 hari terakhir",
   mtd: "bulan berjalan",
-  mom: "6 bulan terakhir",
+  mom: "sebulan terakhir",
   ytd: "tahun berjalan",
-  yoy: "13 bulan terakhir",
+  yoy: "setahun terakhir",
 };
 const CKPN_COLOR = "#307fe2";
 
@@ -72,9 +72,9 @@ function pointLabel(points) {
   const spansYears = points.length > 0 && points[0].date.slice(0, 4) !== points.at(-1).date.slice(0, 4);
   return (point, index) => {
     const label = formatPointLabel(point.date);
-    const monthly = point.date.length === 7;
-    const marksYear = spansYears && monthly && (index === 0 || point.date.endsWith("-01"));
-    return marksYear ? `${label} ${point.date.slice(0, 4)}` : label;
+    const year = point.date.slice(0, 4);
+    const marksYear = spansYears && (index === 0 || points[index - 1].date.slice(0, 4) !== year);
+    return marksYear ? `${label} ${year}` : label;
   };
 }
 

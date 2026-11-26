@@ -1,4 +1,4 @@
-import { formatDate, formatDateRange, formatMonthName } from "../utils/format";
+import { formatDate, formatDateRange, formatMonthName, formatShortDate } from "../utils/format";
 import { niceAxis } from "../utils/series";
 import { isActionable, sortByStatus } from "../utils/status";
 import {
@@ -27,9 +27,11 @@ const PERIOD_LABELS = { dtd: "DtD", mtd: "MtD", mom: "MoM", ytd: "YtD", yoy: "Yo
 const COMPARE_LABEL = {
   dtd: () => "dibanding kemarin",
   mtd: () => "dibanding akhir bulan lalu",
-  mom: (lastDate) => `dibanding akhir ${formatMonthName(previousMonth(lastDate))}`,
+  mom: (lastDate, firstDate) =>
+    firstDate.length > 7 ? `dibanding ${formatShortDate(firstDate)}` : `dibanding akhir ${formatMonthName(previousMonth(lastDate))}`,
   ytd: () => "dibanding akhir tahun lalu",
-  yoy: (lastDate) => `dibanding akhir ${formatMonthName(lastDate)} tahun lalu`,
+  yoy: (lastDate, firstDate) =>
+    firstDate.length > 7 ? `dibanding ${formatDate(firstDate)}` : `dibanding akhir ${formatMonthName(lastDate)} tahun lalu`,
 };
 
 const NO_LOANS_NOTE = "Tidak berlaku · tanpa pinjaman";
@@ -135,6 +137,7 @@ function servedIds(details) {
 }
 
 function toPeriods(details) {
+  const dataMonth = details[BASE_PERIOD_ID].uko.dataAsOf.slice(0, 7);
   return PERIOD_IDS.map((id) => {
     const label = PERIOD_LABELS[id];
     if (!isServed(details, id)) return { id, label, available: false };
@@ -146,8 +149,8 @@ function toPeriods(details) {
       label,
       available: true,
       rangeLabel: formatDateRange(first, last),
-      compareLabel: COMPARE_LABEL[id](last),
-      positionLabel: id === "mom" ? `Posisi ${formatDate(monthEnd(last.slice(0, 7)))}` : null,
+      compareLabel: COMPARE_LABEL[id](last, first),
+      positionLabel: id === "mom" && last.length === 7 && last < dataMonth ? `Posisi ${formatDate(monthEnd(last.slice(0, 7)))}` : null,
       density: MONTHLY_PERIODS.has(id) ? "bulanan" : "harian",
     };
   });
