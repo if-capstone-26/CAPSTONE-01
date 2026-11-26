@@ -24,10 +24,17 @@ import {
   shareSeries,
 } from '../data/portfolio-series.js';
 import { DEFAULT_PERIOD, PERIOD_OPTIONS, emptySlice } from '../data/periods.js';
-import { UkoRecord, UkoSummary } from '../uko.types.js';
+import { RKAP_UKO_FILE, RkapPlan, readRkapTable } from '../data/rkap-csv.js';
+import {
+  UkoPeriodSlice,
+  UkoRecord,
+  UkoSummary,
+  UkoTargets,
+} from '../uko.types.js';
 import { UkoRepository } from './uko.repository.js';
 
 const DATA_TIME = 'T06:00:00+07:00';
+const KPI_TARGETS = { dpk: 'dpkIws', kredit: 'totalOs' } as const;
 
 type SeriesByOffice = Map<string, DailyValue[]>;
 
@@ -67,6 +74,7 @@ export class CsvUkoRepository extends UkoRepository {
       series: readDailySeries(dir, category.file),
     }));
     const sources = readPortfolioSources(dir);
+    const plans = readRkapTable(dir, RKAP_UKO_FILE, 'Kode uker');
 
     const records = new Map<string, UkoRecord>();
     for (const office of readOffices(dir)) {
@@ -78,8 +86,13 @@ export class CsvUkoRepository extends UkoRepository {
         days: series.get(office.code) ?? emptyLike(days),
       }));
       const portfolio = officePortfolio(sources, office.code, days);
+      const targets = monthTargets(
+        plans.get(office.code),
+        days[days.length - 1].date,
+      );
       records.set(office.code, {
         defaultPeriod: DEFAULT_PERIOD,
+        targets,
         uko: {
           code: office.code,
           name: office.name,
@@ -90,9 +103,12 @@ export class CsvUkoRepository extends UkoRepository {
         periods: Object.fromEntries(
           PERIOD_OPTIONS.map(({ id }) => [
             id,
-            applyPortfolio(
-              applyDpk(emptySlice(id), days, officeCategories),
-              portfolio,
+            withTargets(
+              applyPortfolio(
+                applyDpk(emptySlice(id), days, officeCategories),
+                portfolio,
+              ),
+              targets,
             ),
           ]),
         ),
@@ -154,6 +170,31 @@ function officePortfolio(
       })),
       ckpn: sources.ckpn.get(code) ?? emptyLike(totalDays),
     },
+  };
+}
+
+/** The office's RKAP targets for the month of its latest data. */
+function monthTargets(plan: RkapPlan | undefined, latest: string): UkoTargets {
+  const month = plan?.get(latest.slice(0, 7)) ?? {};
+  return {
+    dpkIws: month.dpkIws ?? null,
+    dpkNws: month.dpkNws ?? null,
+    totalOs: month.totalOs ?? null,
+  };
+}
+
+/** Puts the RKAP target on the DPK and Total OS KPIs of one period slice. */
+function withTargets(
+  slice: UkoPeriodSlice,
+  targets: UkoTargets,
+): UkoPeriodSlice {
+  return {
+    ...slice,
+    kpis: slice.kpis.map((kpi) => {
+      const metric = KPI_TARGETS[kpi.id as keyof typeof KPI_TARGETS];
+      const target = metric ? targets[metric] : null;
+      return target == null ? kpi : { ...kpi, target };
+    }),
   };
 }
 

@@ -11,6 +11,14 @@ import {
   RATIOS,
   RISK_METRICS,
 } from '../data/portfolio-files.js';
+import { RKAP_UKO_FILE } from '../data/rkap-csv.js';
+
+/** RKAP targets of office 1001 for March 2026, the fixture's data month; 1002 has none. */
+export const FIXTURE_TARGETS = {
+  'DPK IWS': 5_000,
+  'DPK NWS': 3_000,
+  'TOTAL OS': 4_000,
+};
 
 const FIRST_DAY = Date.UTC(2025, 11, 1);
 const LAST_DAY = Date.UTC(2026, 2, 15);
@@ -77,7 +85,7 @@ function ratioTable(): string {
 /** Writes a miniature ml/data folder with two UKO and one Regional Office. */
 export function writeMlFixture(): string {
   const dir = mkdtempSync(join(tmpdir(), 'ml-data-'));
-  for (const folder of ['meta', 'dpk', 'loan', 'finance', 'ratio']) {
+  for (const folder of ['meta', 'dpk', 'loan', 'finance', 'ratio', 'rkap']) {
     mkdirSync(join(dir, folder));
   }
   writeFileSync(
@@ -112,5 +120,15 @@ export function writeMlFixture(): string {
     dailyTable((office, day) => fixtureLoan(office, day) / CKPN_DIVISOR),
   );
   writeFileSync(join(dir, RATIO_FILE), ratioTable());
+  writeFileSync(
+    join(dir, RKAP_UKO_FILE),
+    [
+      'Kode uker,INDIKATOR,BULAN,TARGET',
+      ...Object.entries(FIXTURE_TARGETS).map(
+        ([metric, target]) => `1001,${metric},2026-03,${target}`,
+      ),
+      '1001,DPK IWS,2026-02,1',
+    ].join('\n'),
+  );
   return dir;
 }

@@ -33,6 +33,7 @@ function detail(
   code: string,
   kpis: Kpi[],
   dataAsOf = '2026-10-31T06:00:00+07:00',
+  targets: UkoDetail['targets'] = { dpkIws: null, dpkNws: null, totalOs: null },
 ): UkoDetail {
   return {
     uko: {
@@ -55,6 +56,7 @@ function detail(
     loanBreakdown: {},
     ratios: [],
     forecasts: {},
+    targets,
   };
 }
 
@@ -136,6 +138,30 @@ describe('toAreaDashboard', () => {
     expect(totals.dpkIws).toEqual({ value: 100, target: 120 });
     expect(totals.dpkNws).toEqual({ value: 16, target: 20 });
     expect(totals.totalOs).toEqual({ value: 100, target: 110 });
+  });
+
+  it('gives each unit its own RKAP targets and keeps the area plan for the totals', () => {
+    const units = [
+      detail('1001', [kpi('dpk', 100), kpi('kredit', 80)], undefined, {
+        dpkIws: 110,
+        dpkNws: 12,
+        totalOs: 90,
+      }),
+      detail('1002', [kpi('dpk', 50)], undefined, {
+        dpkIws: 40,
+        dpkNws: 8,
+        totalOs: null,
+      }),
+    ];
+    const { units: rows, totals } = toAreaDashboard(AREA, units);
+    expect(rows[0]).toMatchObject({
+      dpkIws: { value: 100, target: 110 },
+      dpkNws: { value: 16, target: 12 },
+      totalOs: { value: 80, target: 90 },
+    });
+    expect(rows[1].dpkIws).toEqual({ value: 50, target: 40 });
+    expect(totals.dpkIws).toEqual({ value: 150, target: 150 });
+    expect(totals.dpkNws).toEqual({ value: 32, target: 20 });
   });
 
   it('keeps targets empty when the plan has no entry for the data month', () => {
