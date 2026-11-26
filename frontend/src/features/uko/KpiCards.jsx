@@ -80,7 +80,6 @@ function PeriodChange({ value, change, period }) {
   return (
     <>
       <CardValue>{formatRupiah(value)}</CardValue>
-      {period.positionLabel && <p className="text-xs text-slate-500">{period.positionLabel}</p>}
       <ChangeText change={change} label={formatPercentFlexible(Math.abs(change))} suffix={period.compareLabel} className="text-sm" />
     </>
   );

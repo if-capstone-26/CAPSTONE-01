@@ -20,15 +20,14 @@ import {
 export const PERIOD_IDS = ["dtd", "mtd", "mom", "ytd", "yoy"];
 export const BASE_PERIOD_ID = "dtd";
 export const FALLBACK_PERIOD_ID = "mtd";
-export const MONTHLY_PERIODS = new Set(["mom", "ytd", "yoy"]);
+export const MONTHLY_PERIODS = new Set(["ytd", "yoy"]);
 
 const PERIOD_LABELS = { dtd: "DtD", mtd: "MtD", mom: "MoM", ytd: "YtD", yoy: "YoY" };
 
 const COMPARE_LABEL = {
   dtd: () => "dibanding kemarin",
   mtd: () => "dibanding akhir bulan lalu",
-  mom: (lastDate, firstDate) =>
-    firstDate.length > 7 ? `dibanding ${formatShortDate(firstDate)}` : `dibanding akhir ${formatMonthName(previousMonth(lastDate))}`,
+  mom: (lastDate) => `dibanding ${formatShortDate(sameDayLastMonth(lastDate))}`,
   ytd: () => "dibanding akhir tahun lalu",
   yoy: (lastDate, firstDate) =>
     firstDate.length > 7 ? `dibanding ${formatDate(firstDate)}` : `dibanding akhir ${formatMonthName(lastDate)} tahun lalu`,
@@ -118,14 +117,11 @@ const DPK_FORECAST_IDS = {
 
 const LOAN_FORECAST_IDS = { total: "kredit", mikro: "os-mikro", small: "os-small", medium: "os-medium", konsumer: "os-konsumer" };
 
-function previousMonth(date) {
-  const [year, month] = date.split("-").map(Number);
-  return month === 1 ? `${year - 1}-12` : `${year}-${String(month - 1).padStart(2, "0")}`;
-}
-
-function monthEnd(month) {
-  const [year, monthNumber] = month.split("-").map(Number);
-  return new Date(Date.UTC(year, monthNumber, 0)).toISOString().slice(0, 10);
+/** The same date one month earlier, moved to that month's last day when it is shorter (31 Okt -> 30 Sep). */
+function sameDayLastMonth(date) {
+  const [year, month, day] = date.split("-").map(Number);
+  const lastDay = new Date(Date.UTC(year, month - 1, 0)).getUTCDate();
+  return new Date(Date.UTC(year, month - 2, Math.min(day, lastDay))).toISOString().slice(0, 10);
 }
 
 function isServed(details, id) {
@@ -137,7 +133,6 @@ function servedIds(details) {
 }
 
 function toPeriods(details) {
-  const dataMonth = details[BASE_PERIOD_ID].uko.dataAsOf.slice(0, 7);
   return PERIOD_IDS.map((id) => {
     const label = PERIOD_LABELS[id];
     if (!isServed(details, id)) return { id, label, available: false };
@@ -150,7 +145,6 @@ function toPeriods(details) {
       available: true,
       rangeLabel: formatDateRange(first, last),
       compareLabel: COMPARE_LABEL[id](last, first),
-      positionLabel: id === "mom" && last.length === 7 && last < dataMonth ? `Posisi ${formatDate(monthEnd(last.slice(0, 7)))}` : null,
       density: MONTHLY_PERIODS.has(id) ? "bulanan" : "harian",
     };
   });

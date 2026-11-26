@@ -42,7 +42,7 @@ Usulan endpoint: `GET /uko/:code/dashboard`
   "periods": [
     { "id": "dtd", "label": "DtD", "available": true, "rangeLabel": "7 Sep – 8 Sep",       "compareLabel": "dibanding kemarin",                "density": "harian" },
     { "id": "mtd", "label": "MtD", "available": true, "rangeLabel": "1 – 8 Sep",           "compareLabel": "dibanding akhir bulan lalu",       "density": "harian" },
-    { "id": "mom", "label": "MoM", "available": true, "rangeLabel": "Mar – Agu 2026",      "compareLabel": "dibanding akhir Juli",             "density": "bulanan", "positionLabel": "Posisi 31 Agu 2026" },
+    { "id": "mom", "label": "MoM", "available": true, "rangeLabel": "8 Agu – 8 Sep",       "compareLabel": "dibanding 8 Agu",                  "density": "harian" },
     { "id": "ytd", "label": "YtD", "available": true, "rangeLabel": "Jan – Sep 2026",      "compareLabel": "dibanding akhir tahun lalu",       "density": "bulanan" },
     { "id": "yoy", "label": "YoY", "available": true, "rangeLabel": "Sep 2025 – Sep 2026", "compareLabel": "dibanding akhir September tahun lalu", "density": "bulanan" }
   ],
@@ -78,7 +78,7 @@ Penjelasan tiap bagian:
 - `unit.hasCorporateFunds` diisi `false` kalau DPK IWS sama dengan DPK NWS (Kantor Kas). Kalau begitu, `charts.dpk` cukup berisi satu jenis saja.
 - `unit.dataDate` adalah tanggal posisi data, yaitu H-1.
 - `status.level` dan `level` di `alerts` isinya `kritis`, `peringatan`, atau `normal`. Status ini dihitung di backend. Dari `GET /uko/:code` sekarang isinya `critical`, `warning`, dan `info`, jadi di frontend diterjemahkan dulu ke `kritis`, `peringatan`, dan `normal`.
-- Setiap grafik di `charts` isinya `unit` (`rupiah` atau `percent`), `target` (angka, atau null kalau tidak ada), dan `periods` untuk `dtd`, `mtd`, `mom`, `ytd`, dan `yoy`. Tiap periode berisi `axis` (nilai minimum dan maksimum sumbu Y) dan `points`, contohnya `{ "date": "2026-09-02", "value": 1610000000, "anomaly": false }`. Untuk `mom`, `ytd`, dan `yoy`, tanggalnya pakai format bulan seperti `"2026-01"` (posisi akhir bulan).
+- Setiap grafik di `charts` isinya `unit` (`rupiah` atau `percent`), `target` (angka, atau null kalau tidak ada), dan `periods` untuk `dtd`, `mtd`, `mom`, `ytd`, dan `yoy`. Tiap periode berisi `axis` (nilai minimum dan maksimum sumbu Y) dan `points`, contohnya `{ "date": "2026-09-02", "value": 1610000000, "anomaly": false }`. `mom` berisi titik harian dari 31 hari sebelum tanggal data sampai tanggal data (32 titik) dan dibandingkan dengan tanggal yang sama bulan lalu. Untuk `ytd` dan `yoy`, tanggalnya pakai format bulan seperti `"2026-01"` (posisi akhir bulan).
 - `charts.loan` ditambah `"Small"` untuk KC dan KCP.
 - Di `charts.risk`, `target` adalah batas maksimum dalam persen.
 - `charts.ckpn` adalah akumulasi sejak 1 Januari dan tidak punya target.

@@ -40,7 +40,7 @@ function dayLabel(date: string): string {
   return `${Number(date.slice(8, 10))} ${monthLabel(date)}`;
 }
 
-const MOM_MONTHS = 6;
+const MOM_DAYS = 31;
 const YOY_MONTHS = 13;
 
 function lastOfEachMonth(days: DailyValue[]): DailyValue[] {
@@ -56,11 +56,6 @@ function toMonthly(days: DailyValue[]): DailyValue[] {
   }));
 }
 
-function isMonthEnd(date: string): boolean {
-  const [year, month, day] = date.split('-').map(Number);
-  return new Date(Date.UTC(year, month, 0)).getUTCDate() === day;
-}
-
 function monthRangeLabel(months: DailyValue[]): string {
   const first = months[0].date;
   const last = months[months.length - 1].date;
@@ -73,20 +68,33 @@ function monthRangeLabel(months: DailyValue[]): string {
   return `${start} – ${monthLabel(last)} ${lastYear}`;
 }
 
-/** Month-end positions of the last six closed months, compared with the month before. */
+/** The date a number of calendar days before another (YYYY-MM-DD). */
+function daysBefore(date: string, count: number): string {
+  const day = new Date(`${date}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() - count);
+  return day.toISOString().slice(0, 10);
+}
+
+/** The same date one month earlier, moved to that month's last day when it is shorter (31 Okt -> 30 Sep). */
+export function sameDayLastMonth(date: string): string {
+  const [year, month, day] = date.split('-').map(Number);
+  const lastDay = new Date(Date.UTC(year, month - 1, 0)).getUTCDate();
+  const previous = new Date(Date.UTC(year, month - 2, Math.min(day, lastDay)));
+  return previous.toISOString().slice(0, 10);
+}
+
+/** Every day from 31 days before the latest day up to it, compared with the same date last month. */
 function momWindow(days: DailyValue[]): SeriesWindow {
   const latest = days[days.length - 1].date;
-  const closed = isMonthEnd(latest)
-    ? days
-    : days.filter((day) => day.date < `${latest.slice(0, 7)}-01`);
-  const months = toMonthly(closed.length ? closed : days);
-  const shown = months.slice(-MOM_MONTHS);
+  const start = daysBefore(latest, MOM_DAYS);
+  const shown = days.filter((day) => day.date >= start);
+  const compareDate = sameDayLastMonth(latest);
   return {
     days: shown,
-    baseline: months.at(-2),
-    rangeLabel: monthRangeLabel(shown),
-    compareLabel: 'vs akhir bulan sebelumnya',
-    density: 'bulanan',
+    baseline: days.filter((day) => day.date <= compareDate).at(-1),
+    rangeLabel: `${dayLabel(shown[0].date)} – ${dayLabel(latest)}`,
+    compareLabel: 'vs tanggal yang sama bulan lalu',
+    density: 'harian',
   };
 }
 
