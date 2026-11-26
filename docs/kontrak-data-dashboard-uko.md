@@ -123,7 +123,7 @@ Aturan akses (`backend/src/auth/jurisdiction.ts`):
 
 Kode area yang tidak ada dibalas `404`. Data tiap unit tetap diambil lewat aturan akses UKO, jadi unit di luar wilayah pengguna tidak pernah ikut terhitung.
 
-Yang dipakai dari tiap unit: nama, kode, status, peringatan EWS, DPK IWS (KPI `dpk`), DPK NWS (Tabungan + Giro NWS + Deposito NWS dari `dpkBreakdown`), serta Total OS, KOL2, NPL, dan CKPN dari KPI `kredit`, `kol2`, `npl`, dan `ckpn` (data `ml/data`). Unit tanpa KPI `kredit` dianggap tidak menyalurkan pinjaman. KOL2 dan NPL gabungan dihitung sebagai rata-rata tertimbang dengan Total OS tiap unit. Karena target RKAP belum ada, kartu dan tabel menampilkan nilai nominal, dan urutan "Pencapaian RKAP terendah" disembunyikan dulu. Kalau target sudah dikirim, persen capaian dan urutan itu otomatis muncul lagi.
+Yang dipakai dari tiap unit: nama, kode, status, peringatan EWS, DPK IWS (KPI `dpk`), DPK NWS (Tabungan + Giro NWS + Deposito NWS dari `dpkBreakdown`), serta Total OS, KOL2, NPL, dan CKPN dari KPI `kredit`, `kol2`, `npl`, dan `ckpn` (data `ml/data`). Unit tanpa KPI `kredit` dianggap tidak menyalurkan pinjaman. KOL2 dan NPL gabungan dihitung sebagai rata-rata tertimbang dengan Total OS tiap unit. Target RKAP total area (DPK IWS, DPK NWS, Total OS) diambil dari `ml/data/rkap/rkap_area_bulanan.csv` untuk bulan data terakhir area itu (`area.dataAsOf`). Isinya masih **simulasi** (pertumbuhan 8–12% per tahun per area), dipakai untuk persen capaian dan urutan "Pencapaian RKAP terendah" di perbandingan antar area. Target per unit kerja tetap `null` sampai ada RKAP per unit. Kalau tabel RKAP tidak ada, target total area juga `null`.
 
 Agregasinya ada di `backend/src/area/area-dashboard.ts`; frontend hanya memetakan hasilnya di `frontend/src/services/areaDashboardMapper.js`.
 
@@ -133,9 +133,9 @@ Agregasinya ada di `backend/src/area/area-dashboard.ts`; frontend hanya memetaka
             "region": { "code": "REGION-1", "name": "Region 1 (Sumatera Utara)" },
             "dataAsOf": "2026-10-31T06:00:00+07:00" },
   "totals": { "unitCount": 16, "loanUnitCount": 12, "noLoanUnitCount": 4,
-              "dpkIws": { "value": 3116169024785, "target": null },
-              "dpkNws": { "value": 2476200459353, "target": null },
-              "totalOs": { "value": 2952175321580, "target": null },
+              "dpkIws": { "value": 3116169024785, "target": 3144828149988 },
+              "dpkNws": { "value": 2476200459353, "target": 2708213877995 },
+              "totalOs": { "value": 2952175321580, "target": 2970743560685 },
               "kol2": { "value": 4.9, "max": 5 }, "npl": { "value": 2.62, "max": 3 },
               "ckpn": { "value": 81736629664, "change": 23470744662 } },
   "units": [

@@ -125,4 +125,26 @@ describe('toAreaDashboard', () => {
     expect(empty.totals.kol2).toEqual({ value: null, max: 5 });
     expect(empty.totals.totalOs).toEqual({ value: 0, target: null });
   });
+
+  it('takes the area RKAP targets of the month of its latest data', () => {
+    const units = [lender('1001', 100, 2, 1, 10)];
+    const plan = new Map([
+      ['2026-09', { dpkIws: 1, dpkNws: 1, totalOs: 1 }],
+      ['2026-10', { dpkIws: 120, dpkNws: 20, totalOs: 110 }],
+    ]);
+    const { totals } = toAreaDashboard(AREA, units, plan);
+    expect(totals.dpkIws).toEqual({ value: 100, target: 120 });
+    expect(totals.dpkNws).toEqual({ value: 16, target: 20 });
+    expect(totals.totalOs).toEqual({ value: 100, target: 110 });
+  });
+
+  it('keeps targets empty when the plan has no entry for the data month', () => {
+    const plan = new Map([['2026-09', { dpkIws: 120 }]]);
+    const { totals } = toAreaDashboard(
+      AREA,
+      [lender('1001', 100, 2, 1, 10)],
+      plan,
+    );
+    expect(totals.dpkIws.target).toBeNull();
+  });
 });

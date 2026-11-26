@@ -5,6 +5,7 @@ import { UkoDetail } from '../uko/uko.types.js';
 import { AreaAccessService } from './area-access.service.js';
 import { toAreaDashboard } from './area-dashboard.js';
 import { AreaDashboard, AreaSummary } from './area.types.js';
+import { RkapService } from './rkap.js';
 
 const SUMMARY_PERIOD = '7d';
 
@@ -13,6 +14,7 @@ export class AreaService {
   constructor(
     private readonly areaAccess: AreaAccessService,
     private readonly ukoService: UkoService,
+    private readonly rkap: RkapService,
   ) {}
 
   /** Lists the areas within the user's jurisdiction. */
@@ -31,6 +33,7 @@ export class AreaService {
     return toAreaDashboard(
       area,
       details.filter((detail): detail is UkoDetail => detail !== null),
+      this.rkap.planFor(area.name),
     );
   }
 

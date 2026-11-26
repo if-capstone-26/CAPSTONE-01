@@ -52,6 +52,15 @@ const USERS = [
     email: 'regional.sumut@example.com',
     fullName: 'Rina Wijaya',
     role: UserRole.regional,
+    region: 'REGION-1',
+    area: null,
+    uko: null,
+  },
+  {
+    email: 'regional.sumsel@example.com',
+    fullName: 'Fajar Hidayat',
+    role: UserRole.regional,
+    region: 'REGION-2',
     area: null,
     uko: null,
   },
@@ -328,11 +337,13 @@ async function seedHierarchy() {
 
   const passwordHash = await hashPassword(SEED_PASSWORD);
   const users = [];
-  for (const { area, uko, ...user } of USERS) {
+  for (const { region, area, uko, ...user } of USERS) {
     const data = {
       ...user,
       passwordHash,
-      regionId: area ? areaRegions.get(area)! : regionIds.get(DEMO_REGION)!,
+      regionId: area
+        ? areaRegions.get(area)!
+        : regionIds.get(region ?? DEMO_REGION)!,
       areaId: area ? areaIds.get(area)! : null,
       ukoId: uko ? ukoIds.get(uko)! : null,
     };
