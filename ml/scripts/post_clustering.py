@@ -35,8 +35,8 @@ def split_anomalies(value: object) -> list[str]:
     return [code for code in value.split(",") if code]
 
 
-def build_payload(model: ClusterModel, rows: pd.DataFrame, as_of: pd.Timestamp) -> dict:
-    """Backend ingest body: the model's clusters plus one assignment per UKO from `assignments(...)`."""
+def build_payload(model: ClusterModel, rows: pd.DataFrame, as_of: pd.Timestamp, input_hash: str | None = None) -> dict:
+    """Backend ingest body: the model's clusters plus one assignment per UKO, and the input hash if given."""
     clusters = [
         {
             "id": cluster.id,
@@ -61,7 +61,7 @@ def build_payload(model: ClusterModel, rows: pd.DataFrame, as_of: pd.Timestamp) 
         }
         for code, row in rows.iterrows()
     ]
-    return {
+    payload = {
         "modelVersion": model.version,
         "asOf": str(pd.Timestamp(as_of).date()),
         "k": model.k,
@@ -69,6 +69,9 @@ def build_payload(model: ClusterModel, rows: pd.DataFrame, as_of: pd.Timestamp) 
         "clusters": clusters,
         "assignments": records,
     }
+    if input_hash:
+        payload["inputHash"] = input_hash
+    return payload
 
 
 def post(url: str, api_key: str, payload: dict) -> dict:
@@ -91,6 +94,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--as-of", help="position date YYYY-MM-DD (default: latest business day)")
     parser.add_argument("--output", type=Path, help="also write the payload as JSON")
     parser.add_argument("--post", help="backend ingest URL, e.g. http://localhost:3000/api/ingest/clusters")
+    parser.add_argument("--input-hash", help="sha256 of the inputs, stored by the backend so CI can skip unchanged reruns")
     return parser.parse_args()
 
 
@@ -101,7 +105,7 @@ def main() -> int:
     profile, series = load_series(args.data_dir)
     as_of = as_of_date(series, args.as_of)
     features = build_features(profile, series, as_of)
-    payload = build_payload(model, assignments(model, features, profile), as_of)
+    payload = build_payload(model, assignments(model, features, profile), as_of, args.input_hash)
 
     sizes = pd.Series([a["clusterId"] for a in payload["assignments"]]).value_counts()
     print(f"Clustering {payload['asOf']} with {model.version}: {len(payload['assignments'])} UKO")

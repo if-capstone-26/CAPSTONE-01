@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { recordFingerprint } from '../ingest-fingerprints/fingerprints.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ClusterDefinition } from './anomaly-clusters.types.js';
 import { IngestClustersDto } from './dto/ingest-clusters.dto.js';
@@ -8,7 +9,7 @@ import { ingestErrors } from './ingest-check.js';
 export class ClusteringIngestService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Stores one clustering run from the ML job; reads always use the latest run. */
+  /** Stores one clustering run and its input hash (forgotten when the run has none); reads use the latest run. */
   async ingest(
     dto: IngestClustersDto,
   ): Promise<{ runId: string; stored: number }> {
@@ -45,6 +46,7 @@ export class ClusteringIngestService {
           ukoId: ids.get(ukoCode)!,
         })),
       });
+      await recordFingerprint(tx, 'clusters', dto.inputHash);
       return { runId: run.id.toString(), stored: count };
     });
   }

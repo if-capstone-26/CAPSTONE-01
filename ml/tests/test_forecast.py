@@ -20,7 +20,7 @@ except ImportError:
 from forecast.backtest import choose_models, run_backtest, score  # noqa: E402
 from forecast.models import EwmaForecaster, NaiveForecaster  # noqa: E402
 from forecast.series import contexts, forecastable, share  # noqa: E402
-from run_forecast import forecast_next_day  # noqa: E402
+from run_forecast import BATCH_SIZE, batch_bodies, forecast_next_day  # noqa: E402
 
 
 def frame(columns: dict[str, list[float]]) -> pd.DataFrame:
@@ -101,6 +101,24 @@ class BacktestTest(unittest.TestCase):
         self.assertTrue(all(row["date"] == "2026-03-22" for row in rows))
         self.assertTrue(all(row["lower"] <= row["value"] <= row["upper"] for row in rows))
         self.assertTrue(all(row["model"] == "naive" for row in rows))
+
+
+class BatchBodiesTest(unittest.TestCase):
+    def test_only_the_first_batch_resets_and_only_the_last_carries_the_hash(self):
+        rows = [{"ukoCode": str(i)} for i in range(BATCH_SIZE * 2 + 1)]
+        bodies = batch_bodies("2026-10-31", rows, "f" * 64)
+        self.assertEqual([body["reset"] for body in bodies], [True, False, False])
+        self.assertEqual(["inputHash" in body for body in bodies], [False, False, True])
+        self.assertEqual(bodies[-1]["inputHash"], "f" * 64)
+        self.assertEqual(sum(len(body["forecasts"]) for body in bodies), len(rows))
+
+    def test_a_single_batch_resets_and_carries_the_hash(self):
+        [body] = batch_bodies("2026-10-31", [], "f" * 64)
+        self.assertTrue(body["reset"])
+        self.assertEqual(body["inputHash"], "f" * 64)
+
+    def test_no_hash_without_one(self):
+        self.assertTrue(all("inputHash" not in body for body in batch_bodies("2026-10-31", [{}], None)))
 
 
 if __name__ == "__main__":

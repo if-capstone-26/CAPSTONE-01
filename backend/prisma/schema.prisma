@@ -433,3 +433,12 @@ model RecommendationScore {
   @@index([userId, score(sort: Desc)], map: "ix_scores_user_rank")
   @@map("recommendation_scores")
 }
+
+/// Input hash of the data each ML job last delivered completely, so CI can skip a rerun on unchanged inputs.
+model IngestFingerprint {
+  job       String   @id @db.VarChar(32)
+  inputHash String   @map("input_hash") @db.VarChar(64)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("ingest_fingerprints")
+}
