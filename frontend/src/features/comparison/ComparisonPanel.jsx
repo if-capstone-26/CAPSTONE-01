@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import Chip from "../../components/common/Chip";
 import EmptyState from "../../components/common/EmptyState";
@@ -6,21 +6,23 @@ import { formatDate } from "../../utils/format";
 import ComparisonRow, { ComparisonLegend } from "./ComparisonRow";
 import { COLLAPSED_COUNT, COMPARISON_METRICS, TOTAL_SEGMENT, describeMetric, scaleFor, sortForMetric } from "./comparisonMetrics";
 
-export default function ComparisonPanel({ entries, entityLabel, dataDate, onSelect }) {
-  const [metricId, setMetricId] = useState(COMPARISON_METRICS[0].id);
+export default function ComparisonPanel({ entries, entityLabel, dataDate, onSelect, initialMetricId, excludedNote }) {
+  const [metricId, setMetricId] = useState(initialMetricId ?? COMPARISON_METRICS[0].id);
   const [segment, setSegment] = useState(TOTAL_SEGMENT);
   const [expanded, setExpanded] = useState(false);
 
   const metric = COMPARISON_METRICS.find((item) => item.id === metricId);
-  const sorted = sortForMetric(entries, metric);
+  const available = excludedNote ? entries.filter((entry) => entry.totals[metric.id]?.value != null) : entries;
+  const excludedCount = entries.length - available.length;
+  const sorted = sortForMetric(available, metric);
   const collapsible = sorted.length > COLLAPSED_COUNT;
   const collapsed = collapsible && !expanded;
   const shown = collapsed ? sorted.slice(0, COLLAPSED_COUNT) : sorted;
-  const scale = scaleFor(entries, metric);
-  const showMarker = metric.kind !== "target" || entries.some((entry) => entry.totals[metric.id]?.target);
+  const scale = scaleFor(available, metric);
+  const showMarker = metric.kind !== "target" || available.some((entry) => entry.totals[metric.id]?.target);
   const showSegmentPlaceholder = Boolean(metric.segments) && segment !== TOTAL_SEGMENT;
   const shownNote = collapsed ? ` Menampilkan ${COLLAPSED_COUNT} dari ${sorted.length} ${entityLabel}.` : "";
-  const headingId = `perbandingan-antar-${entityLabel}`;
+  const headingId = useId();
 
   function chooseMetric(id) {
     setMetricId(id);
@@ -35,7 +37,7 @@ export default function ComparisonPanel({ entries, entityLabel, dataDate, onSele
             Perbandingan antar-{entityLabel}
           </h2>
           <p className="text-xs text-slate-500">
-            {describeMetric(metric, entries, entityLabel)}
+            {describeMetric(metric, available, entityLabel)}
             {shownNote}
           </p>
         </div>
@@ -87,6 +89,7 @@ export default function ComparisonPanel({ entries, entityLabel, dataDate, onSele
                 {expanded ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
               </button>
             )}
+            {excludedCount > 0 && <p className="text-xs text-slate-500">{excludedNote(excludedCount)}</p>}
             <ComparisonLegend metric={metric} dataDate={dataDate} showMarker={showMarker} />
           </>
         )}
