@@ -169,6 +169,10 @@ Buat GitHub Environment bernama `staging` di **Settings → Environments**. Simp
 
 Workflow **Forecast staging** (`.github/workflows/forecast-staging.yml`) berjalan otomatis setelah setiap deploy staging yang berhasil, atau manual lewat **Actions → Forecast staging → Run workflow**. Ia menjalankan prediksi t+1 (Chronos-Bolt, ±1 GB RAM) di runner GitHub, bukan di VPS, lalu mengirim hasilnya ke staging. Laporan backtest muncul di ringkasan run dan sebagai artifact `forecast-report`.
 
+Workflow **Clustering staging** (`.github/workflows/clustering-staging.yml`) juga berjalan setelah setiap deploy dan mengirim hasil klaster anomali ke `POST /api/ingest/clusters`.
+
+Kedua workflow melewati run yang tidak perlu. Langkah pertama menghitung hash dari input job (blob git `ml/data`, model, script, requirements, dan input manual seperti `model` atau `as_of`), lalu membandingkannya dengan hash yang disimpan staging lewat `GET /api/ingest/fingerprints/<job>`. Kalau sama, staging sudah menampilkan hasil yang persis sama, jadi instalasi dan run dilewati dan ringkasan run menyebutkannya. Kalau berbeda, belum ada hash (misalnya database baru), atau staging tidak terjangkau, job tetap berjalan. Untuk memaksa run, centang **force** saat **Run workflow**.
+
 Ambil host key dari jaringan tepercaya, verifikasi fingerprint melalui konsol/provider VPS, lalu simpan baris `known_hosts` yang sudah diverifikasi. `ssh-keyscan -H <host>` dapat mengambil kandidat key, tetapi hasilnya harus diverifikasi sebelum disimpan. Workflow memakai `StrictHostKeyChecking=yes`; ia tidak mengambil key secara otomatis dan tidak mematikan pemeriksaan host.
 
 Atur environment variables:

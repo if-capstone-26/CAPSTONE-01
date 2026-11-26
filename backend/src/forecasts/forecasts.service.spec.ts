@@ -19,6 +19,7 @@ function setup(rows: unknown[] = []) {
       deleteMany: vi.fn(),
       createMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
+    ingestFingerprint: { upsert: vi.fn(), deleteMany: vi.fn() },
   };
   const prisma = {
     uko: { findMany: vi.fn().mockResolvedValue([{ id: 7n, code: '1001' }]) },
@@ -39,6 +40,36 @@ describe('ForecastsService.ingest', () => {
 
     await service.ingest({ ...dto, reset: true });
     expect(tx.forecast.deleteMany).toHaveBeenCalledOnce();
+  });
+
+  it('forgets the input hash on reset and records it with the last batch', async () => {
+    const { service, tx } = setup();
+    const hash = 'a'.repeat(64);
+    const dto = { asOf: '2026-10-31', forecasts: [forecast] };
+
+    await service.ingest({ ...dto, reset: true });
+    expect(tx.ingestFingerprint.deleteMany).toHaveBeenCalledWith({
+      where: { job: 'forecasts' },
+    });
+    expect(tx.ingestFingerprint.upsert).not.toHaveBeenCalled();
+
+    await service.ingest({ ...dto, reset: false, inputHash: hash });
+    expect(tx.ingestFingerprint.upsert).toHaveBeenCalledWith({
+      where: { job: 'forecasts' },
+      update: { inputHash: hash },
+      create: { job: 'forecasts', inputHash: hash },
+    });
+  });
+
+  it('leaves the input hash alone on a middle batch', async () => {
+    const { service, tx } = setup();
+    await service.ingest({
+      asOf: '2026-10-31',
+      reset: false,
+      forecasts: [forecast],
+    });
+    expect(tx.ingestFingerprint.deleteMany).not.toHaveBeenCalled();
+    expect(tx.ingestFingerprint.upsert).not.toHaveBeenCalled();
   });
 
   it('stores forecasts under the UKO id with real dates', async () => {

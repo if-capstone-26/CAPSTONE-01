@@ -91,6 +91,7 @@ function setup(knownCodes = ['1001']) {
     clusterAssignment: {
       createMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
+    ingestFingerprint: { upsert: vi.fn(), deleteMany: vi.fn() },
   };
   const prisma = {
     uko: {
@@ -130,6 +131,28 @@ describe('ClusteringIngestService.ingest', () => {
       expect.objectContaining({ runId: 5n, ukoId: 7n, clusterId: 1 }),
     ]);
     expect(data[0]).not.toHaveProperty('ukoCode');
+  });
+
+  it('records the input hash of the run', async () => {
+    const { service, tx } = setup();
+    const hash = 'b'.repeat(64);
+    const dto = payload();
+    dto.inputHash = hash;
+    await service.ingest(dto);
+    expect(tx.ingestFingerprint.upsert).toHaveBeenCalledWith({
+      where: { job: 'clusters' },
+      update: { inputHash: hash },
+      create: { job: 'clusters', inputHash: hash },
+    });
+  });
+
+  it('forgets the input hash when a run comes without one', async () => {
+    const { service, tx } = setup();
+    await service.ingest(payload());
+    expect(tx.ingestFingerprint.deleteMany).toHaveBeenCalledWith({
+      where: { job: 'clusters' },
+    });
+    expect(tx.ingestFingerprint.upsert).not.toHaveBeenCalled();
   });
 
   it('rejects unknown UKO codes without writing', async () => {

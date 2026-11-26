@@ -44,6 +44,7 @@ The API runs on `http://localhost:3000/api` by default.
 | GET    | `/api/uko/:code/cluster` | user | The cluster, anomalies, metric values and scores of one UKO (`403` outside jurisdiction, `404` unknown or not clustered) |
 | POST   | `/api/ingest/clusters` | `X-Api-Key` | Store a clustering run from `ml/scripts/post_clustering.py` (see `anomaly-clusters/dto/ingest-clusters.dto.ts`) |
 | POST   | `/api/ingest/forecasts` | `X-Api-Key` | Store t+1 forecasts from `ml/scripts/run_forecast.py` (see `forecasts/dto/ingest-forecasts.dto.ts`); a `reset` batch replaces all stored forecasts. `GET /api/uko/:code` returns them as `forecasts` keyed by series id |
+| GET    | `/api/ingest/fingerprints/:job` | `X-Api-Key` | Input hash (`inputHash`) of the last complete `clusters` or `forecasts` delivery; `404` before one exists. The staging workflows compare it with the hash of their inputs and skip unchanged reruns |
 
 "UKO" = `operational` role: only UKO users can generate and choose recommendations; area and regional heads review the history. IDs are returned as strings.
 
@@ -88,6 +89,8 @@ Building blocks in `src/auth/`:
 ## Anomaly clustering
 
 The clustering job (`ml/scripts/post_clustering.py`, compose service `clustering`) assigns every UKO to a cluster of the committed model `ml/models/anomaly_clustering.json` and posts the run to `POST /api/ingest/clusters`. Each ingest adds one row to `clustering_runs` (model version, position date, cluster definitions as JSON) and one row per UKO to `cluster_assignments`; the read endpoints always use the latest run and return `404` until one exists. The payload is rejected with `400` when a UKO code is unknown, a UKO is in a cluster the run does not define, or a metric map does not cover exactly the run's metrics. Metric values are `null` where a ratio does not apply (e.g. CoC at a Kantor Kas).
+
+Both ingests accept an optional `inputHash` (64 hex characters) and keep it in `ingest_fingerprints`, in the same transaction as the data: a clustering run stores it (or forgets the old one when it has none), a forecast `reset` batch forgets it and the batch carrying it, the last one, stores it. So the stored hash always describes data that fully arrived.
 
 ## Recommendation flow
 

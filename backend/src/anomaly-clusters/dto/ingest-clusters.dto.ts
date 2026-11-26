@@ -8,12 +8,14 @@ import {
   IsNotEmpty,
   IsNumber,
   IsObject,
+  IsOptional,
   IsString,
   Matches,
   MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
+import { INPUT_HASH } from '../../ingest-fingerprints/fingerprints.js';
 import { URGENCIES } from '../anomaly-clusters.types.js';
 import type {
   MetricScores,
@@ -113,4 +115,9 @@ export class IngestClustersDto {
   @ValidateNested({ each: true })
   @Type(() => IngestClusterAssignmentDto)
   assignments: IngestClusterAssignmentDto[];
+
+  /** Hash of the inputs this run was computed from. */
+  @IsOptional()
+  @Matches(INPUT_HASH)
+  inputHash?: string;
 }
