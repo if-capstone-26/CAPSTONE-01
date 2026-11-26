@@ -1,4 +1,4 @@
-import { windowFor } from './dpk-series.js';
+import { sameDayLastMonth, windowFor } from './dpk-series.js';
 import { DailyValue } from './ml-csv.js';
 
 /** Builds one value per day from start to end, increasing by 1 each day. */
@@ -34,28 +34,30 @@ describe('windowFor', () => {
     expect(window.baseline?.date).toBe('2026-09-30');
   });
 
-  it('mom shows six closed month ends and compares with the month before', () => {
+  it('mom shows every day from 31 days back and compares with the same date last month', () => {
     const window = windowFor('mom', days);
-    expect(window.days.map((d) => d.date)).toEqual([
-      '2026-05',
-      '2026-06',
-      '2026-07',
-      '2026-08',
-      '2026-09',
-      '2026-10',
-    ]);
-    expect(window.days.at(-1)?.value).toBe(valueOn('2026-10-31'));
+    expect(window.days).toHaveLength(32);
+    expect(window.days[0].date).toBe('2026-09-30');
+    expect(window.days.at(-1)?.date).toBe('2026-10-31');
     expect(window.baseline).toEqual({
-      date: '2026-09',
+      date: '2026-09-30',
       value: valueOn('2026-09-30'),
     });
-    expect(window.density).toBe('bulanan');
+    expect(window.rangeLabel).toBe('30 Sep – 31 Okt');
+    expect(window.density).toBe('harian');
   });
 
-  it('mom skips the running month when it has not closed yet', () => {
-    const window = windowFor('mom', dailySeries('2025-01-01', '2026-11-15'));
-    expect(window.days.at(-1)?.date).toBe('2026-10');
-    expect(window.baseline?.date).toBe('2026-09');
+  it('mom compares mid-month with the same day of the month before', () => {
+    const window = windowFor('mom', dailySeries('2025-01-01', '2026-03-15'));
+    expect(window.days[0].date).toBe('2026-02-12');
+    expect(window.days).toHaveLength(32);
+    expect(window.baseline?.date).toBe('2026-02-15');
+  });
+
+  it('sameDayLastMonth moves to the last day of a shorter month', () => {
+    expect(sameDayLastMonth('2026-10-31')).toBe('2026-09-30');
+    expect(sameDayLastMonth('2026-03-31')).toBe('2026-02-28');
+    expect(sameDayLastMonth('2026-01-15')).toBe('2025-12-15');
   });
 
   it('ytd shows month ends of the year and compares with last year end', () => {
