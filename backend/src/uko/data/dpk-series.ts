@@ -40,10 +40,69 @@ function dayLabel(date: string): string {
   return `${Number(date.slice(8, 10))} ${monthLabel(date)}`;
 }
 
+const MOM_MONTHS = 6;
+const YOY_MONTHS = 13;
+
 function lastOfEachMonth(days: DailyValue[]): DailyValue[] {
   const byMonth = new Map<string, DailyValue>();
   for (const day of days) byMonth.set(day.date.slice(0, 7), day);
   return [...byMonth.values()];
+}
+
+function toMonthly(days: DailyValue[]): DailyValue[] {
+  return lastOfEachMonth(days).map(({ date, value }) => ({
+    date: date.slice(0, 7),
+    value,
+  }));
+}
+
+function isMonthEnd(date: string): boolean {
+  const [year, month, day] = date.split('-').map(Number);
+  return new Date(Date.UTC(year, month, 0)).getUTCDate() === day;
+}
+
+function monthRangeLabel(months: DailyValue[]): string {
+  const first = months[0].date;
+  const last = months[months.length - 1].date;
+  const firstYear = first.slice(0, 4);
+  const lastYear = last.slice(0, 4);
+  const start =
+    firstYear === lastYear
+      ? monthLabel(first)
+      : `${monthLabel(first)} ${firstYear}`;
+  return `${start} – ${monthLabel(last)} ${lastYear}`;
+}
+
+/** Month-end positions of the last six closed months, compared with the month before. */
+function momWindow(days: DailyValue[]): SeriesWindow {
+  const latest = days[days.length - 1].date;
+  const closed = isMonthEnd(latest)
+    ? days
+    : days.filter((day) => day.date < `${latest.slice(0, 7)}-01`);
+  const months = toMonthly(closed.length ? closed : days);
+  const shown = months.slice(-MOM_MONTHS);
+  return {
+    days: shown,
+    baseline: months.at(-2),
+    rangeLabel: monthRangeLabel(shown),
+    compareLabel: 'vs akhir bulan sebelumnya',
+    density: 'bulanan',
+  };
+}
+
+/** Thirteen month-end positions, comparing the latest with the same month a year earlier. */
+function yoyWindow(days: DailyValue[]): SeriesWindow {
+  const latest = days[days.length - 1].date;
+  const months = toMonthly(days);
+  const shown = months.slice(-YOY_MONTHS);
+  const sameMonth = `${Number(latest.slice(0, 4)) - 1}${latest.slice(4, 7)}`;
+  return {
+    days: shown,
+    baseline: months.find((month) => month.date === sameMonth),
+    rangeLabel: monthRangeLabel(shown),
+    compareLabel: 'vs bulan yang sama tahun lalu',
+    density: 'bulanan',
+  };
 }
 
 /** Picks the days shown and the comparison point for a period id. */
@@ -52,13 +111,12 @@ export function windowFor(periodId: string, days: DailyValue[]): SeriesWindow {
   const month = latest.date.slice(0, 7);
   const year = latest.date.slice(0, 4);
 
+  if (periodId === 'mom') return momWindow(days);
+  if (periodId === 'yoy') return yoyWindow(days);
   if (periodId === 'ytd') {
     const inYear = days.filter((day) => day.date.startsWith(year));
     return {
-      days: lastOfEachMonth(inYear).map(({ date, value }) => ({
-        date: date.slice(0, 7),
-        value,
-      })),
+      days: toMonthly(inYear),
       baseline: days.filter((day) => day.date < `${year}-01-01`).at(-1),
       rangeLabel: `Jan – ${monthLabel(latest.date)} ${year}`,
       compareLabel: 'vs akhir tahun lalu',
@@ -78,9 +136,9 @@ export function windowFor(periodId: string, days: DailyValue[]): SeriesWindow {
   const recent = days.slice(-WEEK_DAYS);
   return {
     days: recent,
-    baseline: days.at(-(WEEK_DAYS + 1)),
+    baseline: days.at(-2),
     rangeLabel: `${dayLabel(recent[0].date)} – ${dayLabel(latest.date)}`,
-    compareLabel: 'vs 7 hari sebelumnya',
+    compareLabel: 'vs kemarin',
     density: 'harian',
   };
 }

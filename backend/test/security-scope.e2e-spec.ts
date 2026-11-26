@@ -433,7 +433,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           .expect(200);
         const failures: string[] = [];
         for (const { code } of body.units as { code: string }[]) {
-          for (const period of ['7d', 'mtd', 'ytd']) {
+          for (const period of ['dtd', 'mtd', 'mom', 'ytd', 'yoy']) {
             const res = await http()
               .get(`/api/uko/${code}?period=${period}`)
               .set(as('areaMedan1'));
@@ -450,7 +450,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       });
 
       it('drill-down from the aggregate into a unit of another area is 403 for every period', async () => {
-        for (const period of ['7d', 'mtd', 'ytd']) {
+        for (const period of ['dtd', 'mtd', 'mom', 'ytd', 'yoy']) {
           await http()
             .get(`/api/uko/1027?period=${period}`)
             .set(as('areaMedan1'))
@@ -465,7 +465,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       // Needs EWS alerts in the database (POST /api/ingest/ews); skipped, not passed, when there are none.
       it('AC-03 a drill-down lists the reason of every Warning or Critical alert', async (ctx) => {
         const { body } = await http()
-          .get('/api/uko/1005?period=7d')
+          .get('/api/uko/1005?period=dtd')
           .set(as('areaMedan1'))
           .expect(200);
         const actionable = body.alerts.filter(
@@ -538,7 +538,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       it('AC-02 a unit total loan equals Mikro + Small + Konsumer (Medium is 0 for every unit)', async () => {
         for (const code of ['1001', '1005']) {
           const { body } = await http()
-            .get(`/api/uko/${code}?period=7d`)
+            .get(`/api/uko/${code}?period=dtd`)
             .set(as('areaMedan1'))
             .expect(200);
           const latest = (id: string) =>
