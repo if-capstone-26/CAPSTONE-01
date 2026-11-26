@@ -19,6 +19,7 @@ from datagen.hierarchy import build_hierarchy, office_groups  # noqa: E402
 from datagen.layout import key_only, to_long, to_wide, with_office_meta  # noqa: E402
 from datagen.loan import monthly_allowance_charge  # noqa: E402
 from datagen.rates import bi_rate_path, smooth_toward  # noqa: E402
+from datagen.rkap import RKAP_GROWTH, base_day  # noqa: E402
 from datagen.scenarios import SCENARIOS, logistic_path  # noqa: E402
 from datagen.shocks import (  # noqa: E402
     FactorLoadings, JumpDraws, garch_returns, hierarchical_shocks, standardized_t,
@@ -168,7 +169,7 @@ class DatasetTest(unittest.TestCase):
     def test_daily_tables_are_long_with_one_row_per_series_and_day(self):
         days = build_calendar().labels
         for path, table in self.tables.items():
-            if path == cfg.PROFILE_TABLE:
+            if path in cfg.LOOKUP_TABLES:
                 continue
             self.assertEqual(list(table.columns[-2:]), [cfg.DATE_COL, cfg.VALUE_COL], path)
             self.assertFalse(any(str(c).startswith("20") for c in table.columns), path)
@@ -190,6 +191,44 @@ class DatasetTest(unittest.TestCase):
         wide = with_office_meta(to_wide(tables["loan/loan_os_total_harian.csv"]), profile)
         self.assertEqual(list(wide.columns[: len(cfg.META_COLS)]), cfg.META_COLS)
         self.assertFalse(wide[cfg.META_COLS].isna().any().any())
+
+    def test_rkap_has_twelve_rising_months_per_area_metric_and_year(self):
+        rkap = self.tables[cfg.RKAP_TABLE]
+        profile = self.tables[cfg.PROFILE_TABLE]
+        areas = set(profile[cfg.AREA_COL]) - {cfg.RO_AREA_LABEL}
+        self.assertEqual(
+            list(rkap.columns), [cfg.AREA_COL, cfg.RKAP_INDICATOR_COL, cfg.RKAP_MONTH_COL, cfg.RKAP_TARGET_COL]
+        )
+        self.assertEqual(set(rkap[cfg.AREA_COL]), areas)
+        self.assertEqual(set(rkap[cfg.RKAP_INDICATOR_COL]), set(cfg.RKAP_METRICS))
+        for _, plan in rkap.groupby([cfg.AREA_COL, cfg.RKAP_INDICATOR_COL, rkap[cfg.RKAP_MONTH_COL].str[:4]]):
+            self.assertEqual(len(plan), 12)
+            self.assertTrue(plan[cfg.RKAP_TARGET_COL].is_monotonic_increasing)
+
+    def test_rkap_year_end_target_grows_the_base_by_the_planned_rate(self):
+        calendar = build_calendar()
+        rkap = self.tables[cfg.RKAP_TABLE]
+        dpk = to_wide(self.tables["dpk/dpk_dpk_iws_harian.csv"]).set_index(cfg.OFFICE_KEY)
+        profile = self.tables[cfg.PROFILE_TABLE].set_index(cfg.OFFICE_KEY)
+        low, high = RKAP_GROWTH
+        for area in set(profile[cfg.AREA_COL]) - {cfg.RO_AREA_LABEL}:
+            codes = profile.index[profile[cfg.AREA_COL] == area]
+            for year in (2025, 2026):
+                base = dpk.loc[codes, calendar.labels[base_day(calendar, year)]].sum()
+                target = rkap.loc[
+                    (rkap[cfg.AREA_COL] == area)
+                    & (rkap[cfg.RKAP_INDICATOR_COL] == "DPK IWS")
+                    & (rkap[cfg.RKAP_MONTH_COL] == f"{year}-12"),
+                    cfg.RKAP_TARGET_COL,
+                ].item()
+                self.assertGreaterEqual(target / base - 1, low - 1e-9)
+                self.assertLessEqual(target / base - 1, high + 1e-9)
+
+    def test_adding_the_rkap_stream_keeps_the_other_streams(self):
+        before = np.random.SeedSequence(cfg.SEED).spawn(4)
+        after = np.random.SeedSequence(cfg.SEED).spawn(5)
+        for old, new in zip(before, after):
+            self.assertEqual(old.generate_state(4).tolist(), new.generate_state(4).tolist())
 
     def test_all_validation_checks_pass(self):
         result = validate(self.tables, build_calendar())

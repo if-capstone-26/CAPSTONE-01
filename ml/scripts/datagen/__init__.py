@@ -15,10 +15,12 @@ from .finance import simulate_finance
 from .hierarchy import build_hierarchy, office_groups
 from .loan import simulate_loans
 from .rates import build_rates
+from .rkap import draw_rkap
 from .scenarios import build_profiles
 
 # One independent random stream per stage: changing one stage never shifts the random numbers of another.
-RNG_STREAMS = ("scenarios", "dpk", "loans", "finance")
+# New stages go last: SeedSequence.spawn gives the earlier streams the same seeds whatever the count.
+RNG_STREAMS = ("scenarios", "dpk", "loans", "finance", "rkap")
 
 
 def simulate(seed: int = cfg.SEED) -> Simulation:
@@ -31,7 +33,8 @@ def simulate(seed: int = cfg.SEED) -> Simulation:
     dpk = simulate_dpk(streams["dpk"], groups, profiles, calendar, rates)
     loans = simulate_loans(streams["loans"], groups, profiles, calendar, rates)
     finance = simulate_finance(streams["finance"], profiles, calendar, rates, dpk, loans)
-    return Simulation(offices, calendar, rates, profiles, dpk, loans, finance)
+    rkap = draw_rkap(streams["rkap"], offices, calendar)
+    return Simulation(offices, calendar, rates, profiles, dpk, loans, finance, rkap)
 
 
 def generate_all(seed: int = cfg.SEED) -> dict[str, pd.DataFrame]:
@@ -55,7 +58,7 @@ def read_datasets(data_dir: Path) -> dict[str, pd.DataFrame]:
 
     Only the literal `NaN` is read as missing, so text such as NAMA AREA "-" stays as is.
     """
-    text_cols = {col: str for col in cfg.META_COLS}
+    text_cols = {col: str for col in [*cfg.META_COLS, cfg.RKAP_MONTH_COL]}
     return {
         path.relative_to(data_dir).as_posix(): pd.read_csv(
             path, dtype=text_cols, keep_default_na=False, na_values=[cfg.CSV_NA_REP]
