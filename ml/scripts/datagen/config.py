@@ -17,6 +17,16 @@ DATE_COL = "TANGGAL"
 VALUE_COL = "NILAI"
 OFFICE_KEY = "Kode uker"
 PROFILE_TABLE = "meta/uko_profile.csv"
+AREA_COL = "NAMA AREA"
+
+# Synthetic monthly RKAP targets per area (lookup table, not daily): see datagen/rkap.py.
+RKAP_TABLE = "rkap/rkap_area_bulanan.csv"
+RKAP_METRICS = ("DPK IWS", "DPK NWS", "TOTAL OS")
+RKAP_INDICATOR_COL = "INDIKATOR"
+RKAP_MONTH_COL = "BULAN"
+RKAP_TARGET_COL = "TARGET"
+# Tables without a date per row; every other table is daily, long and key-only.
+LOOKUP_TABLES = (PROFILE_TABLE, RKAP_TABLE)
 
 DAYS_PER_YEAR = 365
 BUSINESS_DAYS_PER_YEAR = 250

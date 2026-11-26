@@ -8,6 +8,7 @@ import {
   AreaUnit,
   RiskValue,
 } from './area.types.js';
+import { AreaPlan, AreaTargets } from './rkap.js';
 
 const NWS_PRODUCTS = ['tabungan', 'giro-nws', 'deposito-nws'];
 const RISK_MAX = Object.fromEntries(
@@ -79,16 +80,36 @@ function weightedRisk(units: AreaUnit[], id: 'kol2' | 'npl'): RiskValue {
   return { value: weighted / os, max: RISK_MAX[id] };
 }
 
-/** Aggregates the units of one area into totals for the area dashboard. */
-export function toAreaTotals(units: AreaUnit[]): AreaTotals {
+/** Uses the area's own RKAP target where there is one, else keeps the sum of the unit targets. */
+function withTarget(
+  item: AmountValue,
+  target: number | undefined,
+): AmountValue {
+  return target == null ? item : { ...item, target };
+}
+
+/** Aggregates the units of one area into totals, with the area's RKAP targets for the month. */
+export function toAreaTotals(
+  units: AreaUnit[],
+  targets: AreaTargets = {},
+): AreaTotals {
   const loanUnits = units.filter((unit) => unit.hasLoans);
   return {
     unitCount: units.length,
     loanUnitCount: loanUnits.length,
     noLoanUnitCount: units.length - loanUnits.length,
-    dpkIws: sumAmounts(units.map((unit) => unit.dpkIws)),
-    dpkNws: sumAmounts(units.map((unit) => unit.dpkNws)),
-    totalOs: sumAmounts(loanUnits.map((unit) => unit.totalOs!)),
+    dpkIws: withTarget(
+      sumAmounts(units.map((unit) => unit.dpkIws)),
+      targets.dpkIws,
+    ),
+    dpkNws: withTarget(
+      sumAmounts(units.map((unit) => unit.dpkNws)),
+      targets.dpkNws,
+    ),
+    totalOs: withTarget(
+      sumAmounts(loanUnits.map((unit) => unit.totalOs!)),
+      targets.totalOs,
+    ),
     kol2: weightedRisk(loanUnits, 'kol2'),
     npl: weightedRisk(loanUnits, 'npl'),
     ckpn: {
@@ -98,18 +119,24 @@ export function toAreaTotals(units: AreaUnit[]): AreaTotals {
   };
 }
 
-/** Builds the area dashboard from the area and the details of its units. */
+/** Builds the area dashboard from its units; targets come from the RKAP month of the latest unit data. */
 export function toAreaDashboard(
   area: AreaSummary,
   details: UkoDetail[],
+  plan: AreaPlan = new Map(),
 ): AreaDashboard {
   const units = details
     .map(toAreaUnit)
     .sort((a, b) => a.code.localeCompare(b.code));
-  const dates = units.map((unit) => unit.dataAsOf).sort();
+  const dataAsOf =
+    units
+      .map((unit) => unit.dataAsOf)
+      .sort()
+      .at(-1) ?? null;
+  const targets = dataAsOf ? plan.get(dataAsOf.slice(0, 7)) : undefined;
   return {
-    area: { ...area, dataAsOf: dates.at(-1) ?? null },
-    totals: toAreaTotals(units),
+    area: { ...area, dataAsOf },
+    totals: toAreaTotals(units, targets),
     units,
   };
 }

@@ -57,7 +57,8 @@ Demo accounts (`npm run db:seed`, password `Demo1234!` or `SEED_PASSWORD`):
 
 | Email | Role | Scope |
 | --- | --- | --- |
-| `regional.sumut@example.com` | regional | whole region |
+| `regional.sumut@example.com` | regional | Region 1 (Sumatera Utara) |
+| `regional.sumsel@example.com` | regional | Region 2 (Sumatera Selatan) |
 | `area.medan1@example.com` | area | Area MEDAN-1 |
 | `area.medan2@example.com` | area | Area MEDAN-2 |
 | `ops.medan1.unit@example.com` | operational | UKO 1005 · UNIT (MEDAN-1) |

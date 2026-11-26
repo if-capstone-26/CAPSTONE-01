@@ -451,7 +451,7 @@ def check_layout(tables: dict[str, pd.DataFrame], calendar: BankCalendar, result
     problems = []
     profile_codes = set(tables[cfg.PROFILE_TABLE][cfg.OFFICE_KEY])
     for path, table in tables.items():
-        if path == cfg.PROFILE_TABLE:
+        if path in cfg.LOOKUP_TABLES:
             continue
         if cfg.DATE_COL not in table.columns or cfg.VALUE_COL not in table.columns:
             problems.append(f"{path}: tanpa kolom {cfg.DATE_COL}/{cfg.VALUE_COL}")
@@ -468,7 +468,7 @@ def check_layout(tables: dict[str, pd.DataFrame], calendar: BankCalendar, result
     result.add(
         f"Format long key-only: satu baris per seri x tanggal ({cfg.DATE_COL}, {cfg.VALUE_COL}), metadata di profil",
         not problems,
-        "; ".join(problems) or f"{len(tables) - 1} tabel harian",
+        "; ".join(problems) or f"{len(tables) - len(cfg.LOOKUP_TABLES)} tabel harian",
     )
 
 
@@ -479,7 +479,7 @@ def validate(tables: dict[str, pd.DataFrame], calendar: BankCalendar) -> Validat
     check_layout(tables, calendar, result)
     profile = tables[cfg.PROFILE_TABLE]
     tables = {
-        path: table if path == cfg.PROFILE_TABLE else with_office_meta(table, profile)
+        path: table if path in cfg.LOOKUP_TABLES else with_office_meta(table, profile)
         for path, table in to_wide_all(tables).items()
     }
     dates = calendar.labels
