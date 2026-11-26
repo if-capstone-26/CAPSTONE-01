@@ -22,7 +22,7 @@ const MONTHS = [
   'Nov',
   'Des',
 ];
-const WEEK_DAYS = 7;
+const DTD_DAYS = 2;
 
 export interface SeriesWindow {
   days: DailyValue[];
@@ -133,7 +133,7 @@ export function windowFor(periodId: string, days: DailyValue[]): SeriesWindow {
       density: 'harian',
     };
   }
-  const recent = days.slice(-WEEK_DAYS);
+  const recent = days.slice(-DTD_DAYS);
   return {
     days: recent,
     baseline: days.at(-2),

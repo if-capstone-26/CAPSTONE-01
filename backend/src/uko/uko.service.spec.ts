@@ -83,7 +83,7 @@ describe('UkoService', () => {
   it('defaults to the "dtd" period when none is given', async () => {
     const result = await service.findByCode(user, '1001');
     expect(result.period.active).toBe('dtd');
-    expect(result.trends.dpk.points).toHaveLength(7);
+    expect(result.trends.dpk.points).toHaveLength(2);
   });
 
   it('returns data for the "mtd" period', async () => {

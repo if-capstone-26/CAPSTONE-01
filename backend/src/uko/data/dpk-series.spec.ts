@@ -17,10 +17,13 @@ describe('windowFor', () => {
   const days = dailySeries('2025-01-01', '2026-10-31');
   const valueOn = (date: string) => days.find((d) => d.date === date)!.value;
 
-  it('dtd shows 7 days and compares with the previous day', () => {
+  it('dtd shows only yesterday and today and compares with yesterday', () => {
     const window = windowFor('dtd', days);
-    expect(window.days).toHaveLength(7);
-    expect(window.days.at(-1)?.date).toBe('2026-10-31');
+    expect(window.days.map((d) => d.date)).toEqual([
+      '2026-10-30',
+      '2026-10-31',
+    ]);
+    expect(window.rangeLabel).toBe('30 Okt – 31 Okt');
     expect(window.baseline?.date).toBe('2026-10-30');
     expect(window.density).toBe('harian');
   });

@@ -40,7 +40,7 @@ Usulan endpoint: `GET /uko/:code/dashboard`
       "description": "Turun 12% dalam 7 hari; di luar kebiasaan sejak 6 Sep." }
   ],
   "periods": [
-    { "id": "dtd", "label": "DtD", "available": true, "rangeLabel": "2 – 8 Sep",           "compareLabel": "dibanding kemarin",                "density": "harian" },
+    { "id": "dtd", "label": "DtD", "available": true, "rangeLabel": "7 Sep – 8 Sep",       "compareLabel": "dibanding kemarin",                "density": "harian" },
     { "id": "mtd", "label": "MtD", "available": true, "rangeLabel": "1 – 8 Sep",           "compareLabel": "dibanding akhir bulan lalu",       "density": "harian" },
     { "id": "mom", "label": "MoM", "available": true, "rangeLabel": "Mar – Agu 2026",      "compareLabel": "dibanding akhir Juli",             "density": "bulanan", "positionLabel": "Posisi 31 Agu 2026" },
     { "id": "ytd", "label": "YtD", "available": true, "rangeLabel": "Jan – Sep 2026",      "compareLabel": "dibanding akhir tahun lalu",       "density": "bulanan" },
