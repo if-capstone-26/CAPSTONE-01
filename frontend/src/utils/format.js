@@ -92,6 +92,9 @@ export function formatMonthName(date) {
 export function formatDateRange(start, end) {
   const [startYear, startMonth, startDay] = start.split("-");
   const [endYear, endMonth] = end.split("-");
+  if (!startDay && startYear !== endYear) {
+    return `${MONTH_SHORT[Number(startMonth) - 1]} ${startYear} – ${MONTH_SHORT[Number(endMonth) - 1]} ${endYear}`;
+  }
   if (!startDay) return `${MONTH_SHORT[Number(startMonth) - 1]} – ${MONTH_SHORT[Number(endMonth) - 1]} ${endYear}`;
   if (startYear === endYear && startMonth === endMonth) return `${Number(startDay)} – ${formatPointLabel(end)}`;
   return `${formatPointLabel(start)} – ${formatPointLabel(end)}`;

@@ -1,7 +1,6 @@
 export default function PeriodSelector({ periods, activeId, onChange }) {
-  const active = periods.find((period) => period.id === activeId);
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-2">
+    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-white px-4 py-2">
       <div className="flex flex-wrap items-center gap-4">
         <span className="text-sm font-semibold text-bri-navy">Periode</span>
         <div role="group" aria-label="Periode" className="flex flex-wrap gap-1">
@@ -23,11 +22,6 @@ export default function PeriodSelector({ periods, activeId, onChange }) {
           })}
         </div>
       </div>
-      {active && (
-        <span className="text-sm text-slate-600">
-          {active.rangeLabel} · {active.compareLabel}
-        </span>
-      )}
     </div>
   );
 }

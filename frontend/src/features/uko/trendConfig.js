@@ -1,6 +1,13 @@
+import { MONTHLY_PERIODS } from "../../services/ukoDashboardMapper";
 import { formatPercentFlexible, formatPointLabel, formatRupiah } from "../../utils/format";
 
-const PERIOD_WORD = { "7d": "7 hari", mtd: "bulan berjalan", ytd: "tahun berjalan" };
+const PERIOD_WORD = {
+  dtd: "7 hari",
+  mtd: "bulan berjalan",
+  mom: "6 bulan terakhir",
+  ytd: "tahun berjalan",
+  yoy: "13 bulan terakhir",
+};
 const CKPN_COLOR = "#307fe2";
 
 export const DPK_PRODUCTS = ["Total", "Tabungan", "Giro", "Deposito", "CASA"];
@@ -43,7 +50,7 @@ export function buildTrend({ charts, periodId, selection, hasCorporateFunds }) {
       title: `Pergerakan CKPN ${word}`,
       higherIsBetter: false,
       color: CKPN_COLOR,
-      singleLegendLabel: periodId === "ytd" ? "Realisasi bulanan" : "Realisasi harian",
+      singleLegendLabel: MONTHLY_PERIODS.has(periodId) ? "Realisasi bulanan" : "Realisasi harian",
       formatTick: rupiahTick,
       formatValue: (value) => formatRupiah(value, { mDigits: 3, jtDigits: 1 }),
     });
@@ -61,14 +68,25 @@ export function buildTrend({ charts, periodId, selection, hasCorporateFunds }) {
   });
 }
 
+function pointLabel(points) {
+  const spansYears = points.length > 0 && points[0].date.slice(0, 4) !== points.at(-1).date.slice(0, 4);
+  return (point, index) => {
+    const label = formatPointLabel(point.date);
+    const monthly = point.date.length === 7;
+    const marksYear = spansYears && monthly && (index === 0 || point.date.endsWith("-01"));
+    return marksYear ? `${label} ${point.date.slice(0, 4)}` : label;
+  };
+}
+
 function finish(source, periodId, config) {
-  if (!source) return { ...config, target: null, axis: null, points: [], forecast: null };
-  const slice = source.periods[periodId];
+  const slice = source?.periods[periodId];
+  if (!slice) return { ...config, target: null, axis: null, points: [], forecast: null };
+  const labelOf = pointLabel(slice.points);
   return {
     ...config,
     target: source.target ?? null,
     axis: slice.axis,
-    points: slice.points.map((point) => ({ ...point, label: formatPointLabel(point.date) })),
+    points: slice.points.map((point, index) => ({ ...point, label: labelOf(point, index) })),
     forecast: slice.forecast ? { ...slice.forecast, label: formatPointLabel(slice.forecast.date) } : null,
   };
 }
