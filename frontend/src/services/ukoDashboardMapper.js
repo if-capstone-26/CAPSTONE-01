@@ -1,4 +1,4 @@
-import { formatDateRange, formatMonthName } from "../utils/format";
+import { formatDate, formatDateRange, formatMonthName, formatShortDate } from "../utils/format";
 import { niceAxis } from "../utils/series";
 import { isActionable, sortByStatus } from "../utils/status";
 import {
@@ -17,12 +17,21 @@ import {
   worstLevel,
 } from "./ukoDetail";
 
-export const PERIOD_IDS = ["7d", "mtd", "ytd"];
+export const PERIOD_IDS = ["dtd", "mtd", "mom", "ytd", "yoy"];
+export const BASE_PERIOD_ID = "dtd";
+export const FALLBACK_PERIOD_ID = "mtd";
+export const MONTHLY_PERIODS = new Set(["mom", "ytd", "yoy"]);
+
+const PERIOD_LABELS = { dtd: "DtD", mtd: "MtD", mom: "MoM", ytd: "YtD", yoy: "YoY" };
 
 const COMPARE_LABEL = {
-  "7d": () => "perubahan dalam 7 hari",
-  mtd: (lastDate) => `vs akhir ${formatMonthName(previousMonth(lastDate))}`,
-  ytd: (lastDate) => `vs akhir Desember ${Number(lastDate.slice(0, 4)) - 1}`,
+  dtd: () => "dibanding kemarin",
+  mtd: () => "dibanding akhir bulan lalu",
+  mom: (lastDate, firstDate) =>
+    firstDate.length > 7 ? `dibanding ${formatShortDate(firstDate)}` : `dibanding akhir ${formatMonthName(previousMonth(lastDate))}`,
+  ytd: () => "dibanding akhir tahun lalu",
+  yoy: (lastDate, firstDate) =>
+    firstDate.length > 7 ? `dibanding ${formatDate(firstDate)}` : `dibanding akhir ${formatMonthName(lastDate)} tahun lalu`,
 };
 
 const NO_LOANS_NOTE = "Tidak berlaku · tanpa pinjaman";
@@ -114,33 +123,50 @@ function previousMonth(date) {
   return month === 1 ? `${year - 1}-12` : `${year}-${String(month - 1).padStart(2, "0")}`;
 }
 
+function monthEnd(month) {
+  const [year, monthNumber] = month.split("-").map(Number);
+  return new Date(Date.UTC(year, monthNumber, 0)).toISOString().slice(0, 10);
+}
+
+function isServed(details, id) {
+  return details[id]?.period?.active === id;
+}
+
+function servedIds(details) {
+  return PERIOD_IDS.filter((id) => isServed(details, id));
+}
+
 function toPeriods(details) {
+  const dataMonth = details[BASE_PERIOD_ID].uko.dataAsOf.slice(0, 7);
   return PERIOD_IDS.map((id) => {
-    const detail = details[id];
-    const points = dpkTotal(detail);
+    const label = PERIOD_LABELS[id];
+    if (!isServed(details, id)) return { id, label, available: false };
+    const points = dpkTotal(details[id]);
     const first = points[0].date;
     const last = points.at(-1).date;
     return {
       id,
-      label: detail.period.options.find((option) => option.id === id)?.label ?? id,
+      label,
+      available: true,
       rangeLabel: formatDateRange(first, last),
-      compareLabel: COMPARE_LABEL[id](last),
-      density: id === "ytd" ? "bulanan" : "harian",
+      compareLabel: COMPARE_LABEL[id](last, first),
+      positionLabel: id === "mom" && last.length === 7 && last < dataMonth ? `Posisi ${formatDate(monthEnd(last.slice(0, 7)))}` : null,
+      density: MONTHLY_PERIODS.has(id) ? "bulanan" : "harian",
     };
   });
 }
 
 /** The t+1 forecast for a daily period, only when it is the day right after the period's last point. */
 function forecastFor(periodId, points, forecast) {
-  if (!forecast || periodId === "ytd" || !points.length) return null;
+  if (!forecast || MONTHLY_PERIODS.has(periodId) || !points.length) return null;
   return forecast.date === nextDay(points.at(-1).date) ? forecast : null;
 }
 
 /** Builds a per-period chart from real points; the axis also fits the target line and the forecast range. */
 function realChart(details, pick, { unit = "rupiah", target = null, forecastId = null } = {}) {
-  const stored = forecastId ? details["7d"].forecasts?.[forecastId] : null;
-  const periods = {};
-  for (const id of PERIOD_IDS) {
+  const stored = forecastId ? details[BASE_PERIOD_ID].forecasts?.[forecastId] : null;
+  const periods = Object.fromEntries(PERIOD_IDS.map((id) => [id, null]));
+  for (const id of servedIds(details)) {
     const points = pick(details[id]).map((point) => ({ ...point, anomaly: Boolean(point.anomaly) }));
     const forecast = forecastFor(id, points, stored);
     const values = points
@@ -153,11 +179,11 @@ function realChart(details, pick, { unit = "rupiah", target = null, forecastId =
 }
 
 function perPeriod(details, read) {
-  return Object.fromEntries(PERIOD_IDS.map((id) => [id, read(details[id])]));
+  return Object.fromEntries(PERIOD_IDS.map((id) => [id, isServed(details, id) ? read(details[id]) : null]));
 }
 
 function hasCorporateFunds(details) {
-  const detail = details["7d"];
+  const detail = details[BASE_PERIOD_ID];
   const iws = DPK_SOURCES.IWS.Total(detail);
   const nws = DPK_SOURCES.NWS.Total(detail);
   return iws.some((point, index) => point.value !== nws[index]?.value);
@@ -175,7 +201,7 @@ function sentence(text) {
 /** Loan OS charts per segment, leaving out segments the unit never lent in. */
 function toLoanCharts(details) {
   const active = LOAN_SEGMENTS.filter(
-    ({ id }) => id === "total" || PERIOD_IDS.some((period) => loanSegment(id)(details[period]).some((point) => point.value > 0))
+    ({ id }) => id === "total" || servedIds(details).some((period) => loanSegment(id)(details[period]).some((point) => point.value > 0))
   );
   return Object.fromEntries(
     active.map(({ id, label }) => [label, realChart(details, loanSegment(id), { forecastId: LOAN_FORECAST_IDS[id] })])
@@ -183,7 +209,7 @@ function toLoanCharts(details) {
 }
 
 function toRiskCharts(details) {
-  const base = details["7d"];
+  const base = details[BASE_PERIOD_ID];
   return Object.fromEntries(
     RISKS.map(({ id, metric }) => [
       id,
@@ -198,19 +224,19 @@ function toRatios(details, hasLoans) {
   const ratiosByPeriod = perPeriod(details, byId);
   return RATIOS.map(({ needsLoans, ...meta }) => ({
     ...meta,
-    value: ratiosByPeriod["7d"][meta.id]?.value ?? null,
-    change: Object.fromEntries(PERIOD_IDS.map((id) => [id, ratiosByPeriod[id][meta.id]?.change ?? null])),
+    value: ratiosByPeriod[BASE_PERIOD_ID]?.[meta.id]?.value ?? null,
+    change: Object.fromEntries(PERIOD_IDS.map((id) => [id, ratiosByPeriod[id]?.[meta.id]?.change ?? null])),
     note: needsLoans && !hasLoans ? NO_LOANS_NOTE : MISSING_NOTE,
   }));
 }
 
 function toLoanKpis(details, alerts, dataDate) {
-  const base = details["7d"];
+  const base = details[BASE_PERIOD_ID];
   const os = getKpi(base, "kredit");
   const ckpn = getKpi(base, "ckpn");
   return {
     totalOs: {
-      value: os.value,
+      value: perPeriod(details, (detail) => getKpi(detail, "kredit").value),
       target: os.target ?? null,
       status: worstLevel(alerts, "kredit"),
       change: perPeriod(details, (detail) => getKpi(detail, "kredit").change),
@@ -229,7 +255,7 @@ function toLoanKpis(details, alerts, dataDate) {
 }
 
 export function toUkoDashboard(details) {
-  const base = details["7d"];
+  const base = details[BASE_PERIOD_ID];
   const alerts = toAlerts(base.alerts);
   const dataDate = base.uko.dataAsOf.slice(0, 10);
   const hasLoans = hasLending(base);
@@ -255,7 +281,7 @@ export function toUkoDashboard(details) {
     periods: toPeriods(details),
     kpis: {
       dpk: {
-        value: dpkKpi.value,
+        value: perPeriod(details, (detail) => getDpkKpi(detail).value),
         target: dpkKpi.target ?? null,
         status: worstLevel(alerts, "dpk"),
         change: perPeriod(details, (detail) => getDpkKpi(detail).change),

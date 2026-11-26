@@ -1,3 +1,4 @@
+import AnomalyClusters from "../anomaly/AnomalyClusters";
 import ComparisonPanel from "../comparison/ComparisonPanel";
 import AreaHeader from "./AreaHeader";
 import AreaSummary from "./AreaSummary";
@@ -10,6 +11,7 @@ export default function AreaDashboard({ data, onSelectUnit, top }) {
       {top}
       <AreaHeader area={data.area} unitCount={data.totals.unitCount} />
       <AreaSummary totals={data.totals} dataDate={data.area.dataDate} />
+      <AnomalyClusters areaCode={data.area.code} onSelectUnit={onSelectUnit} />
       <UnitList units={data.units} onSelectUnit={onSelectUnit} />
       <ComparisonPanel
         entries={toComparisonEntries(data.units)}

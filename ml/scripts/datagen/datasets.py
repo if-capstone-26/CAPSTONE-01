@@ -17,6 +17,7 @@ from .layout import key_only, to_long
 from .loan import LoanResult
 from .products import DPK_PRODUCTS, LOAN_SEGMENTS
 from .rates import RateScenario
+from .rkap import RkapPlan, rkap_frame
 from .scenarios import SCENARIOS, OfficeProfiles
 
 # Published DPK tables as sums of leaf products (IWS = korporasi + retail, NWS = retail only).
@@ -58,6 +59,7 @@ class Simulation:
     dpk: DpkResult
     loans: LoanResult
     finance: object  # FinanceResult
+    rkap: RkapPlan
 
 
 def dpk_tables(sim: Simulation) -> dict[str, pd.DataFrame]:
@@ -118,11 +120,22 @@ def profile_table(sim: Simulation) -> dict[str, pd.DataFrame]:
     return {cfg.PROFILE_TABLE: profile}
 
 
-TABLE_BUILDERS = (dpk_tables, loan_tables, finance_and_ratio_tables, rate_table, profile_table)
+def rkap_table(sim: Simulation) -> dict[str, pd.DataFrame]:
+    """Monthly RKAP targets per area, grown from the same rounded balances the DPK and loan tables publish."""
+    dpk = to_rupiah(sim.dpk.balance)
+    balances = {
+        "DPK IWS": dpk[:, [DPK_PRODUCTS.index(p) for p in DPK_TABLES["DPK IWS"]], :].sum(axis=1),
+        "DPK NWS": dpk[:, [DPK_PRODUCTS.index(p) for p in DPK_TABLES["DPK NWS"]], :].sum(axis=1),
+        "TOTAL OS": to_rupiah(sim.loans.outstanding).sum(axis=1),
+    }
+    return {cfg.RKAP_TABLE: rkap_frame(sim.rkap, sim.offices, sim.calendar, balances)}
+
+
+TABLE_BUILDERS = (dpk_tables, loan_tables, finance_and_ratio_tables, rate_table, profile_table, rkap_table)
 
 
 def build_wide_tables(sim: Simulation) -> dict[str, pd.DataFrame]:
-    """Every table in wide form (one column per date); the office profile has no dates."""
+    """Every table in wide form (one column per date); the lookup tables have no dates."""
     tables: dict[str, pd.DataFrame] = {}
     for build in TABLE_BUILDERS:
         tables.update(build(sim))
@@ -131,7 +144,7 @@ def build_wide_tables(sim: Simulation) -> dict[str, pd.DataFrame]:
 
 def build_tables(sim: Simulation) -> dict[str, pd.DataFrame]:
     """Every table as published: daily tables long and key-only (Kode uker [+ indicator], TANGGAL, NILAI), office
-    metadata only in the profile."""
+    metadata only in the profile; lookup tables as built."""
     return {
-        path: t if path == cfg.PROFILE_TABLE else to_long(key_only(t)) for path, t in build_wide_tables(sim).items()
+        path: t if path in cfg.LOOKUP_TABLES else to_long(key_only(t)) for path, t in build_wide_tables(sim).items()
     }

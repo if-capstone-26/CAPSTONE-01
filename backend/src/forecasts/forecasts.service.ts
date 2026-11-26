@@ -1,5 +1,9 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { toDateOnly, toNumber } from '../common/serialize.js';
+import {
+  clearFingerprint,
+  recordFingerprint,
+} from '../ingest-fingerprints/fingerprints.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ForecastPoint } from '../uko/uko.types.js';
 import { IngestForecastsDto } from './dto/ingest-forecasts.dto.js';
@@ -8,7 +12,7 @@ import { IngestForecastsDto } from './dto/ingest-forecasts.dto.js';
 export class ForecastsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Stores one batch of t+1 forecasts from the ML job; a reset batch first clears every stored forecast. */
+  /** Stores one batch of t+1 forecasts; a reset batch clears every forecast, the batch with the input hash completes the delivery. */
   async ingest(dto: IngestForecastsDto): Promise<{ stored: number }> {
     const invalid = dto.forecasts.some(
       ({ lower, value, upper }) => !(lower <= value && value <= upper),
@@ -30,6 +34,7 @@ export class ForecastsService {
     }
 
     const asOf = new Date(dto.asOf);
+    const { inputHash } = dto;
     const data = dto.forecasts.map(({ ukoCode, date, ...row }) => ({
       ...row,
       ukoId: ids.get(ukoCode)!,
@@ -37,11 +42,15 @@ export class ForecastsService {
       asOf,
     }));
     return this.prisma.$transaction(async (tx) => {
-      if (dto.reset) await tx.forecast.deleteMany();
+      if (dto.reset) {
+        await tx.forecast.deleteMany();
+        await clearFingerprint(tx, 'forecasts');
+      }
       const { count } = await tx.forecast.createMany({
         data,
         skipDuplicates: true,
       });
+      if (inputHash) await recordFingerprint(tx, 'forecasts', inputHash);
       return { stored: count };
     });
   }

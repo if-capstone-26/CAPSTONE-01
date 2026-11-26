@@ -80,10 +80,10 @@ describe('UkoService', () => {
     expect(result.kpis.length).toBeGreaterThan(0);
   });
 
-  it('defaults to the "7d" period when none is given', async () => {
+  it('defaults to the "dtd" period when none is given', async () => {
     const result = await service.findByCode(user, '1001');
-    expect(result.period.active).toBe('7d');
-    expect(result.trends.dpk.points).toHaveLength(7);
+    expect(result.period.active).toBe('dtd');
+    expect(result.trends.dpk.points).toHaveLength(2);
   });
 
   it('returns data for the "mtd" period', async () => {
@@ -120,7 +120,7 @@ describe('UkoService', () => {
 
   it('falls back to the default period for an unknown period id', async () => {
     const result = await service.findByCode(user, '1001', 'nonexistent');
-    expect(result.period.active).toBe('7d');
+    expect(result.period.active).toBe('dtd');
   });
 
   it('serves stored alerts and derives the status from them', async () => {

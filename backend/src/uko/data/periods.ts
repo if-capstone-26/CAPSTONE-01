@@ -1,12 +1,14 @@
 import { PeriodOption, UkoPeriodSlice } from '../uko.types.js';
 
 export const PERIOD_OPTIONS: PeriodOption[] = [
-  { id: '7d', label: '7 hari' },
-  { id: 'mtd', label: 'Bulan berjalan' },
-  { id: 'ytd', label: 'Tahun berjalan' },
+  { id: 'dtd', label: 'DtD' },
+  { id: 'mtd', label: 'MtD' },
+  { id: 'mom', label: 'MoM' },
+  { id: 'ytd', label: 'YtD' },
+  { id: 'yoy', label: 'YoY' },
 ];
 
-export const DEFAULT_PERIOD = '7d';
+export const DEFAULT_PERIOD = 'dtd';
 
 /** An empty slice for one period, filled in by the DPK and portfolio overlays. */
 export function emptySlice(periodId: string): UkoPeriodSlice {

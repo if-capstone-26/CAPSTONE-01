@@ -1,5 +1,5 @@
 import { ApiError, apiFetch } from "./api";
-import { PERIOD_IDS, toConditionSummary, toUkoDashboard } from "./ukoDashboardMapper";
+import { BASE_PERIOD_ID, PERIOD_IDS, toConditionSummary, toUkoDashboard } from "./ukoDashboardMapper";
 
 export function getCurrentUser() {
   return apiFetch("/me");
@@ -15,7 +15,7 @@ export async function getUkoDashboard(code) {
 }
 
 export async function getConditionSummary(code) {
-  return toConditionSummary(await getUkoDetail(code, PERIOD_IDS[0]));
+  return toConditionSummary(await getUkoDetail(code, BASE_PERIOD_ID));
 }
 
 export async function getRecommendations() {

@@ -26,14 +26,21 @@ REQUEST_TIMEOUT_SECONDS = 120
 FALLBACK_MODEL = "naive"
 
 
-def post_batches(url: str, api_key: str, as_of: str, forecasts: list[dict]) -> None:
-    """Posts forecasts in batches; the first batch replaces what the backend holds."""
+def batch_bodies(as_of: str, forecasts: list[dict], input_hash: str | None = None) -> list[dict]:
+    """Ingest bodies: the first replaces what the backend holds, the last carries the input hash (if any)."""
     batches = [forecasts[i : i + BATCH_SIZE] for i in range(0, len(forecasts), BATCH_SIZE)] or [[]]
-    for index, batch in enumerate(batches):
-        body = json.dumps({"asOf": as_of, "reset": index == 0, "forecasts": batch}).encode()
+    bodies = [{"asOf": as_of, "reset": index == 0, "forecasts": batch} for index, batch in enumerate(batches)]
+    if input_hash:
+        bodies[-1]["inputHash"] = input_hash
+    return bodies
+
+
+def post_batches(url: str, api_key: str, as_of: str, forecasts: list[dict], input_hash: str | None = None) -> None:
+    """Posts forecasts in batches, so the backend only records the input hash once every batch has landed."""
+    for body in batch_bodies(as_of, forecasts, input_hash):
         request = urllib.request.Request(
             url,
-            data=body,
+            data=json.dumps(body).encode(),
             headers={"Content-Type": "application/json", "X-Api-Key": api_key},
             method="POST",
         )
@@ -86,6 +93,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--context-days", type=int, default=CONTEXT_DAYS)
     parser.add_argument("--output", type=Path, help="also write the forecasts as JSON")
     parser.add_argument("--post", help="backend ingest URL, e.g. http://localhost:3000/api/ingest/forecasts")
+    parser.add_argument("--input-hash", help="sha256 of the inputs, stored by the backend so CI can skip unchanged reruns")
     return parser.parse_args()
 
 
@@ -130,7 +138,7 @@ def main() -> int:
             print("INGEST_API_KEY is not set", file=sys.stderr)
             return 1
         try:
-            post_batches(args.post, api_key, str(as_of.date()), forecasts)
+            post_batches(args.post, api_key, str(as_of.date()), forecasts, args.input_hash)
         except urllib.error.HTTPError as error:
             print(f"Ingest failed: {error.code} {error.read().decode()}", file=sys.stderr)
             return 1

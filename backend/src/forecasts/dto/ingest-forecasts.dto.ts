@@ -5,11 +5,13 @@ import {
   IsBoolean,
   IsNotEmpty,
   IsNumber,
+  IsOptional,
   IsString,
   Matches,
   MaxLength,
   ValidateNested,
 } from 'class-validator';
+import { INPUT_HASH } from '../../ingest-fingerprints/fingerprints.js';
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const SERIES_ID = /^[a-z0-9-]+$/;
@@ -49,6 +51,11 @@ export class IngestForecastsDto {
 
   @IsBoolean()
   reset: boolean;
+
+  /** Sent with the last batch only: the hash of the inputs the whole delivery was computed from. */
+  @IsOptional()
+  @Matches(INPUT_HASH)
+  inputHash?: string;
 
   @IsArray()
   @ArrayMaxSize(MAX_FORECASTS_PER_BATCH)

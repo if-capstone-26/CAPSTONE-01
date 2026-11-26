@@ -53,6 +53,11 @@ class PayloadTest(unittest.TestCase):
         self.assertEqual(self.payload["k"], self.model.k)
         self.assertEqual(self.payload["metrics"], self.model.metrics)
 
+    def test_input_hash_is_sent_only_when_given(self):
+        self.assertNotIn("inputHash", self.payload)
+        hashed = build_payload(self.model, self.rows, pd.Timestamp(self.model.as_of), "f" * 64)
+        self.assertEqual(hashed["inputHash"], "f" * 64)
+
     def test_is_strict_json(self):
         json.dumps(self.payload, allow_nan=False)
 
