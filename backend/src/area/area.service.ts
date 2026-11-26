@@ -7,7 +7,7 @@ import { toAreaDashboard } from './area-dashboard.js';
 import { AreaDashboard, AreaSummary } from './area.types.js';
 import { RkapService } from './rkap.js';
 
-const SUMMARY_PERIOD = '7d';
+const SUMMARY_PERIOD = 'dtd';
 
 @Injectable()
 export class AreaService {

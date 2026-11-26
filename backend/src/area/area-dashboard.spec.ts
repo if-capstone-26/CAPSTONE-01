@@ -42,7 +42,7 @@ function detail(
       region: AREA.region.name,
       dataAsOf,
     },
-    period: { active: '7d', options: [], rangeLabel: '', compareLabel: '' },
+    period: { active: 'dtd', options: [], rangeLabel: '', compareLabel: '' },
     status: { level: 'info', label: 'Normal', activeAlerts: 0 },
     alerts: [],
     kpis,

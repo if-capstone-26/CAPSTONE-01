@@ -4,15 +4,15 @@ import IconTile from "../../components/common/IconTile";
 import { formatPercent, formatPercentFlexible, formatRupiah, getAchievement } from "../../utils/format";
 import { getStatus, isActionable, sortByStatus } from "../../utils/status";
 
-export default function KpiCards({ kpis, periodId, hasLoans, selectedMetric, onSelect }) {
+export default function KpiCards({ kpis, period, hasLoans, selectedMetric, onSelect }) {
   return (
     <div>
       <div className="grid gap-4 md:grid-cols-3">
-        <DpkCard kpi={kpis.dpk} periodId={periodId} selected={selectedMetric === "dpk"} onSelect={() => onSelect("dpk")} />
+        <DpkCard kpi={kpis.dpk} period={period} selected={selectedMetric === "dpk"} onSelect={() => onSelect("dpk")} />
         {hasLoans ? (
           <TotalOsCard
             kpi={kpis.totalOs}
-            periodId={periodId}
+            period={period}
             selected={selectedMetric === "loan"}
             onSelect={() => onSelect("loan", "Total")}
             onSelectRisk={(riskId) => onSelect("loan", riskId)}
@@ -76,27 +76,35 @@ function AchievementNote({ value, target, status }) {
   );
 }
 
-function DpkCard({ kpi, periodId, selected, onSelect }) {
-  const change = kpi.change[periodId];
+function PeriodChange({ value, change, period }) {
+  return (
+    <>
+      <CardValue>{formatRupiah(value)}</CardValue>
+      {period.positionLabel && <p className="text-xs text-slate-500">{period.positionLabel}</p>}
+      <ChangeText change={change} label={formatPercentFlexible(Math.abs(change))} suffix={period.compareLabel} className="text-sm" />
+    </>
+  );
+}
+
+function DpkCard({ kpi, period, selected, onSelect }) {
+  const value = kpi.value[period.id];
   return (
     <SelectableCard selected={selected} onSelect={onSelect} label="DPK">
       <CardTitle icon={Wallet} title="DPK" />
-      <CardValue>{formatRupiah(kpi.value)}</CardValue>
-      <ChangeText change={change} label={formatPercentFlexible(Math.abs(change))} className="text-sm" />
-      <AchievementNote value={kpi.value} target={kpi.target} status={kpi.status} />
+      <PeriodChange value={value} change={kpi.change[period.id]} period={period} />
+      <AchievementNote value={value} target={kpi.target} status={kpi.status} />
     </SelectableCard>
   );
 }
 
-function TotalOsCard({ kpi, periodId, selected, onSelect, onSelectRisk }) {
-  const change = kpi.change[periodId];
+function TotalOsCard({ kpi, period, selected, onSelect, onSelectRisk }) {
+  const value = kpi.value[period.id];
   const risks = sortByStatus(kpi.risks, (risk) => risk.status);
   return (
     <SelectableCard selected={selected} onSelect={onSelect} label="Total OS">
       <CardTitle icon={Coins} title="Total OS" />
-      <CardValue>{formatRupiah(kpi.value)}</CardValue>
-      <ChangeText change={change} label={formatPercentFlexible(Math.abs(change))} className="text-sm" />
-      <AchievementNote value={kpi.value} target={kpi.target} status={kpi.status} />
+      <PeriodChange value={value} change={kpi.change[period.id]} period={period} />
+      <AchievementNote value={value} target={kpi.target} status={kpi.status} />
       <p className="mt-2 flex flex-wrap items-center gap-x-1 text-xs">
         {risks.map((risk, index) => (
           <RiskText key={risk.id} risk={risk} separator={index > 0} />

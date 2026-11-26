@@ -41,25 +41,25 @@ describe('CsvUkoRepository', () => {
   it('shows the real latest balance on the DPK KPI without a target', async () => {
     const record = await repository.findByCode('1002');
     const last = fixtureDates().length - 1;
-    const kpi = record?.periods['7d'].kpis.find((k) => k.id === 'dpk');
+    const kpi = record?.periods['dtd'].kpis.find((k) => k.id === 'dpk');
     expect(kpi?.value).toBe(fixtureBalance('1002', last));
     expect(kpi?.target).toBeUndefined();
-    expect(record?.periods['7d'].trends.dpk.target).toBeNull();
+    expect(record?.periods['dtd'].trends.dpk.target).toBeNull();
   });
 
-  it('compares the 7-day KPI with the balance seven days earlier', async () => {
+  it('compares the DtD KPI with the previous day balance', async () => {
     const record = await repository.findByCode('1001');
     const last = fixtureDates().length - 1;
     const expected =
-      fixtureBalance('1001', last) / fixtureBalance('1001', last - 7) - 1;
-    const kpi = record?.periods['7d'].kpis.find((k) => k.id === 'dpk');
+      fixtureBalance('1001', last) / fixtureBalance('1001', last - 1) - 1;
+    const kpi = record?.periods['dtd'].kpis.find((k) => k.id === 'dpk');
     expect(kpi?.change).toBeCloseTo(expected * 100, 1);
   });
 
   it('reads each category from its own file', async () => {
     const record = await repository.findByCode('1001');
     const last = fixtureDates().length - 1;
-    const points = record?.periods['7d'].dpkBreakdown?.tabungan.points ?? [];
+    const points = record?.periods['dtd'].dpkBreakdown?.tabungan.points ?? [];
     expect(points[points.length - 1].value).toBe(
       fixtureBalance('1001', last) / 2,
     );
@@ -67,20 +67,20 @@ describe('CsvUkoRepository', () => {
 
   it('serves only KPIs backed by ml/data', async () => {
     const record = await repository.findByCode('1001');
-    const ids = record?.periods['7d'].kpis.map((k) => k.id);
+    const ids = record?.periods['dtd'].kpis.map((k) => k.id);
     expect(ids).toEqual(['dpk', 'kredit', 'kol2', 'npl', 'ckpn']);
   });
 
   it('reads total OS and expresses KOL2 and NPL as a share of it', async () => {
     const record = await repository.findByCode('1001');
     const last = fixtureDates().length - 1;
-    const kpis = record?.periods['7d'].kpis ?? [];
+    const kpis = record?.periods['dtd'].kpis ?? [];
     expect(kpis.find((k) => k.id === 'kredit')?.value).toBe(
       fixtureLoan('1001', last),
     );
     expect(kpis.find((k) => k.id === 'kol2')?.value).toBeCloseTo(2);
     expect(kpis.find((k) => k.id === 'npl')?.value).toBeCloseTo(1);
-    expect(record?.periods['7d'].trends.kol2.target).toBe(5);
+    expect(record?.periods['dtd'].trends.kol2.target).toBe(5);
   });
 
   it('reads each loan segment from its own file', async () => {
@@ -102,14 +102,14 @@ describe('CsvUkoRepository', () => {
 
   it('compares CKPN with the same day last year', async () => {
     const record = await repository.findByCode('1001');
-    const ckpn = record?.periods['7d'].kpis.find((k) => k.id === 'ckpn');
+    const ckpn = record?.periods['dtd'].kpis.find((k) => k.id === 'ckpn');
     expect(ckpn?.changeUnit).toBe('rupiah');
     expect(ckpn?.change).toBe(0);
   });
 
   it('leaves out loan metrics for offices without lending', async () => {
     const record = await repository.findByCode('1002');
-    const slice = record?.periods['7d'];
+    const slice = record?.periods['dtd'];
     expect(slice?.kpis.map((k) => k.id)).toEqual(['dpk']);
     expect(slice?.loanBreakdown).toEqual({});
     expect(slice?.trends.ckpn).toBeUndefined();
@@ -118,10 +118,10 @@ describe('CsvUkoRepository', () => {
   it('reads ratios in percent with point changes and null when missing', async () => {
     const record = await repository.findByCode('1002');
     const last = fixtureDates().length - 1;
-    const ratios = record?.periods['7d'].ratios ?? [];
+    const ratios = record?.periods['dtd'].ratios ?? [];
     const cof = ratios.find((r) => r.id === 'cof');
     expect(cof?.value).toBeCloseTo(fixtureRatio('COF (%)', last) * 100, 4);
-    expect(cof?.change).toBeCloseTo(0.07, 4);
+    expect(cof?.change).toBeCloseTo(0.01, 4);
     expect(ratios.find((r) => r.id === 'coc')).toMatchObject({
       value: null,
       change: null,

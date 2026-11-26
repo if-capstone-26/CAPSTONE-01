@@ -1,6 +1,6 @@
 # Format data dashboard UKO untuk backend
 
-Sejak PR #61, dashboard UKO di frontend (issue #55) sudah ambil data dari `GET /uko/:code` untuk periode `7d`, `mtd`, dan `ytd`. Yang dipakai dari backend: nama unit, area, region, tanggal data, status, peringatan EWS, kartu DPK, grafik DPK IWS, dan rincian DPK (`dpkBreakdown`). Grafik DPK NWS Total dihitung di frontend dari Tabungan + Giro NWS + Deposito NWS.
+Sejak PR #61, dashboard UKO di frontend (issue #55) sudah ambil data dari `GET /uko/:code` untuk periode `dtd`, `mtd`, `mom`, `ytd`, dan `yoy`. Yang dipakai dari backend: nama unit, area, region, tanggal data, status, peringatan EWS, kartu DPK, grafik DPK IWS, dan rincian DPK (`dpkBreakdown`). Grafik DPK NWS Total dihitung di frontend dari Tabungan + Giro NWS + Deposito NWS.
 
 Bagian yang belum ada datanya di backend diatur seperti ini supaya angkanya tetap masuk akal:
 - Total OS, grafik pinjaman, dan CKPN masih pakai data contoh dari `frontend/src/mocks/ukoDashboard.js`. Nilainya disesuaikan dengan besar DPK unit, dan tanggal grafiknya mengikuti tanggal data DPK.
@@ -40,13 +40,15 @@ Usulan endpoint: `GET /uko/:code/dashboard`
       "description": "Turun 12% dalam 7 hari; di luar kebiasaan sejak 6 Sep." }
   ],
   "periods": [
-    { "id": "7d",  "label": "7 hari",         "rangeLabel": "2 – 8 Sep",      "compareLabel": "perubahan dalam 7 hari", "density": "harian" },
-    { "id": "mtd", "label": "Bulan berjalan", "rangeLabel": "1 – 8 Sep",      "compareLabel": "vs akhir Agustus",       "density": "harian" },
-    { "id": "ytd", "label": "Tahun berjalan", "rangeLabel": "Jan – Sep 2026", "compareLabel": "vs tahun lalu",          "density": "bulanan" }
+    { "id": "dtd", "label": "DtD", "available": true, "rangeLabel": "7 Sep – 8 Sep",       "compareLabel": "dibanding kemarin",                "density": "harian" },
+    { "id": "mtd", "label": "MtD", "available": true, "rangeLabel": "1 – 8 Sep",           "compareLabel": "dibanding akhir bulan lalu",       "density": "harian" },
+    { "id": "mom", "label": "MoM", "available": true, "rangeLabel": "Mar – Agu 2026",      "compareLabel": "dibanding akhir Juli",             "density": "bulanan", "positionLabel": "Posisi 31 Agu 2026" },
+    { "id": "ytd", "label": "YtD", "available": true, "rangeLabel": "Jan – Sep 2026",      "compareLabel": "dibanding akhir tahun lalu",       "density": "bulanan" },
+    { "id": "yoy", "label": "YoY", "available": true, "rangeLabel": "Sep 2025 – Sep 2026", "compareLabel": "dibanding akhir September tahun lalu", "density": "bulanan" }
   ],
   "kpis": {
-    "dpk":     { "value": 1420000000, "target": 1800000000, "status": "kritis", "change": { "7d": -12, "mtd": -9, "ytd": 5 } },
-    "totalOs": { "value": 1030000000, "target": 1200000000, "status": "peringatan", "change": { "7d": 2.1, "mtd": 2.8, "ytd": 12 },
+    "dpk":     { "value": { "dtd": 1420000000, "mtd": 1420000000, "mom": 1610000000, "ytd": 1420000000, "yoy": 1420000000 }, "target": 1800000000, "status": "kritis", "change": { "dtd": -1.2, "mtd": -9, "mom": 0.8, "ytd": 5, "yoy": 7.4 } },
+    "totalOs": { "value": { "dtd": 1030000000, "mtd": 1030000000, "mom": 1010000000, "ytd": 1030000000, "yoy": 1030000000 }, "target": 1200000000, "status": "peringatan", "change": { "dtd": 0.3, "mtd": 2.8, "mom": 1.1, "ytd": 12, "yoy": 15 },
                  "risks": [ { "id": "KOL2", "value": 3.1, "max": 5, "status": "normal" },
                             { "id": "NPL",  "value": 2.2, "max": 3, "status": "normal" } ] },
     "ckpn":    { "value": 44200000, "change": 5700000,
@@ -76,7 +78,7 @@ Penjelasan tiap bagian:
 - `unit.hasCorporateFunds` diisi `false` kalau DPK IWS sama dengan DPK NWS (Kantor Kas). Kalau begitu, `charts.dpk` cukup berisi satu jenis saja.
 - `unit.dataDate` adalah tanggal posisi data, yaitu H-1.
 - `status.level` dan `level` di `alerts` isinya `kritis`, `peringatan`, atau `normal`. Status ini dihitung di backend. Dari `GET /uko/:code` sekarang isinya `critical`, `warning`, dan `info`, jadi di frontend diterjemahkan dulu ke `kritis`, `peringatan`, dan `normal`.
-- Setiap grafik di `charts` isinya `unit` (`rupiah` atau `percent`), `target` (angka, atau null kalau tidak ada), dan `periods` untuk `7d`, `mtd`, dan `ytd`. Tiap periode berisi `axis` (nilai minimum dan maksimum sumbu Y) dan `points`, contohnya `{ "date": "2026-09-02", "value": 1610000000, "anomaly": false }`. Untuk tahun berjalan, tanggalnya pakai format bulan seperti `"2026-01"` (posisi akhir bulan).
+- Setiap grafik di `charts` isinya `unit` (`rupiah` atau `percent`), `target` (angka, atau null kalau tidak ada), dan `periods` untuk `dtd`, `mtd`, `mom`, `ytd`, dan `yoy`. Tiap periode berisi `axis` (nilai minimum dan maksimum sumbu Y) dan `points`, contohnya `{ "date": "2026-09-02", "value": 1610000000, "anomaly": false }`. Untuk `mom`, `ytd`, dan `yoy`, tanggalnya pakai format bulan seperti `"2026-01"` (posisi akhir bulan).
 - `charts.loan` ditambah `"Small"` untuk KC dan KCP.
 - Di `charts.risk`, `target` adalah batas maksimum dalam persen.
 - `charts.ckpn` adalah akumulasi sejak 1 Januari dan tidak punya target.
@@ -160,7 +162,7 @@ Untuk Kantor Kas, `hasLoans` diisi `false`, lalu `totalOs`, `kol2`, `npl`, dan `
 Pimpinan Area bisa klik kartu unit, baris tabel, atau nama unit di dropdown lonceng untuk membuka detail unit di alamat `/unit/:code` (contohnya `/unit/1005`). Halaman ini memakai komponen dashboard UKO yang sama, dalam mode lihat saja.
 
 Data yang dipakai:
-- `GET /uko/:code?period=7d|mtd|ytd`, sama seperti dashboard UKO. Kalau backend membalas 403, frontend menampilkan "Anda tidak memiliki akses ke unit kerja ini". Kalau 404, frontend menampilkan "Data dashboard unit ini belum tersedia".
+- `GET /uko/:code?period=dtd|mtd|mom|ytd|yoy`, sama seperti dashboard UKO. Kalau backend membalas 403, frontend menampilkan "Anda tidak memiliki akses ke unit kerja ini". Kalau 404, frontend menampilkan "Data dashboard unit ini belum tersedia".
 - `GET /selections?ukoCode=:code` untuk bagian "Tindakan yang dipilih Pimpinan UKO". Frontend mengambil pilihan dari run terbaru, lalu menampilkan nama pemilih dan waktunya.
 
 Yang belum bisa ditampilkan: kalimat "N rekomendasi lain tidak dipilih" di desain Figma, karena Pimpinan Area belum bisa membaca isi run rekomendasi milik unit (endpoint `/recommendations/runs/:id` hanya untuk Pimpinan UKO). Kalau nanti `GET /selections` ikut mengirim jumlah item di run itu, kalimat ini bisa ditambahkan.
