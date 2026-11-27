@@ -1,5 +1,5 @@
 import { RISK_METRICS } from '../uko/data/portfolio-files.js';
-import { Kpi, UkoDetail } from '../uko/uko.types.js';
+import { Kpi, PeriodPositions, UkoDetail } from '../uko/uko.types.js';
 import {
   AmountValue,
   AreaDashboard,
@@ -8,6 +8,7 @@ import {
   AreaUnit,
   RiskValue,
 } from './area.types.js';
+import { Growth, amountGrowth, riskGrowth } from './growth.js';
 import { AreaPlan, AreaTargets } from './rkap.js';
 
 const NWS_PRODUCTS = ['tabungan', 'giro-nws', 'deposito-nws'];
@@ -19,12 +20,24 @@ function kpi(detail: UkoDetail, id: string): Kpi | undefined {
   return detail.kpis.find((item) => item.id === id);
 }
 
-function amount(item: Kpi | undefined, target: number | null): AmountValue {
-  return { value: item?.value ?? 0, target };
+function amount(
+  item: Kpi | undefined,
+  target: number | null,
+  growth: Growth,
+): AmountValue {
+  return { value: item?.value ?? 0, target, growth };
 }
 
-function risk(item: Kpi | undefined, id: 'kol2' | 'npl'): RiskValue {
-  return { value: item?.value ?? null, max: item?.targetMax ?? RISK_MAX[id] };
+function risk(
+  item: Kpi | undefined,
+  id: 'kol2' | 'npl',
+  growth: Growth,
+): RiskValue {
+  return {
+    value: item?.value ?? null,
+    max: item?.targetMax ?? RISK_MAX[id],
+    growth,
+  };
 }
 
 /** Latest DPK NWS balance: Tabungan plus Giro and Deposito NWS. */
@@ -40,6 +53,7 @@ export function toAreaUnit(detail: UkoDetail): AreaUnit {
   const os = kpi(detail, 'kredit');
   const ckpn = kpi(detail, 'ckpn');
   const hasLoans = Boolean(os);
+  const positions = [detail.positions];
   return {
     code: detail.uko.code,
     name: detail.uko.name,
@@ -47,11 +61,25 @@ export function toAreaUnit(detail: UkoDetail): AreaUnit {
     alerts: detail.alerts,
     dataAsOf: detail.uko.dataAsOf,
     hasLoans,
-    dpkIws: amount(kpi(detail, 'dpk'), detail.targets.dpkIws),
-    dpkNws: { value: dpkNws(detail), target: detail.targets.dpkNws },
-    totalOs: hasLoans ? amount(os, detail.targets.totalOs) : null,
-    kol2: hasLoans ? risk(kpi(detail, 'kol2'), 'kol2') : null,
-    npl: hasLoans ? risk(kpi(detail, 'npl'), 'npl') : null,
+    dpkIws: amount(
+      kpi(detail, 'dpk'),
+      detail.targets.dpkIws,
+      amountGrowth(positions, 'dpkIws'),
+    ),
+    dpkNws: {
+      value: dpkNws(detail),
+      target: detail.targets.dpkNws,
+      growth: amountGrowth(positions, 'dpkNws'),
+    },
+    totalOs: hasLoans
+      ? amount(os, detail.targets.totalOs, amountGrowth(positions, 'totalOs'))
+      : null,
+    kol2: hasLoans
+      ? risk(kpi(detail, 'kol2'), 'kol2', riskGrowth(positions, 'kol2'))
+      : null,
+    npl: hasLoans
+      ? risk(kpi(detail, 'npl'), 'npl', riskGrowth(positions, 'npl'))
+      : null,
     ckpn: ckpn ? { value: ckpn.value, change: ckpn.change } : null,
   };
 }
@@ -60,7 +88,7 @@ function sum(values: number[]): number {
   return values.reduce((total, value) => total + value, 0);
 }
 
-function sumAmounts(items: AmountValue[]): AmountValue {
+function sumAmounts(items: AmountValue[], growth: Growth): AmountValue {
   const targets = items.map((item) => item.target);
   return {
     value: sum(items.map((item) => item.value)),
@@ -68,16 +96,21 @@ function sumAmounts(items: AmountValue[]): AmountValue {
       items.length && targets.every((target) => target != null)
         ? sum(targets as number[])
         : null,
+    growth,
   };
 }
 
-function weightedRisk(units: AreaUnit[], id: 'kol2' | 'npl'): RiskValue {
+function weightedRisk(
+  units: AreaUnit[],
+  id: 'kol2' | 'npl',
+  growth: Growth,
+): RiskValue {
   const os = sum(units.map((unit) => unit.totalOs!.value));
-  if (!os) return { value: null, max: RISK_MAX[id] };
+  if (!os) return { value: null, max: RISK_MAX[id], growth };
   const weighted = sum(
     units.map((unit) => (unit[id]!.value ?? 0) * unit.totalOs!.value),
   );
-  return { value: weighted / os, max: RISK_MAX[id] };
+  return { value: weighted / os, max: RISK_MAX[id], growth };
 }
 
 /** Uses the area's own RKAP target where there is one, else keeps the sum of the unit targets. */
@@ -88,30 +121,42 @@ function withTarget(
   return target == null ? item : { ...item, target };
 }
 
-/** Aggregates the units of one area into totals, with the area's RKAP targets for the month. */
+/** Aggregates the units of one area into totals, with the area's RKAP targets and period growth. */
 export function toAreaTotals(
   units: AreaUnit[],
   targets: AreaTargets = {},
+  positions: Map<string, PeriodPositions> = new Map(),
 ): AreaTotals {
   const loanUnits = units.filter((unit) => unit.hasLoans);
+  const all = units.map((unit) => positions.get(unit.code) ?? {});
+  const lending = loanUnits.map((unit) => positions.get(unit.code) ?? {});
   return {
     unitCount: units.length,
     loanUnitCount: loanUnits.length,
     noLoanUnitCount: units.length - loanUnits.length,
     dpkIws: withTarget(
-      sumAmounts(units.map((unit) => unit.dpkIws)),
+      sumAmounts(
+        units.map((unit) => unit.dpkIws),
+        amountGrowth(all, 'dpkIws'),
+      ),
       targets.dpkIws,
     ),
     dpkNws: withTarget(
-      sumAmounts(units.map((unit) => unit.dpkNws)),
+      sumAmounts(
+        units.map((unit) => unit.dpkNws),
+        amountGrowth(all, 'dpkNws'),
+      ),
       targets.dpkNws,
     ),
     totalOs: withTarget(
-      sumAmounts(loanUnits.map((unit) => unit.totalOs!)),
+      sumAmounts(
+        loanUnits.map((unit) => unit.totalOs!),
+        amountGrowth(lending, 'totalOs'),
+      ),
       targets.totalOs,
     ),
-    kol2: weightedRisk(loanUnits, 'kol2'),
-    npl: weightedRisk(loanUnits, 'npl'),
+    kol2: weightedRisk(loanUnits, 'kol2', riskGrowth(lending, 'kol2')),
+    npl: weightedRisk(loanUnits, 'npl', riskGrowth(lending, 'npl')),
     ckpn: {
       value: sum(loanUnits.map((unit) => unit.ckpn?.value ?? 0)),
       change: sum(loanUnits.map((unit) => unit.ckpn?.change ?? 0)),
@@ -128,6 +173,9 @@ export function toAreaDashboard(
   const units = details
     .map(toAreaUnit)
     .sort((a, b) => a.code.localeCompare(b.code));
+  const positions = new Map(
+    details.map((detail) => [detail.uko.code, detail.positions]),
+  );
   const dataAsOf =
     units
       .map((unit) => unit.dataAsOf)
@@ -136,7 +184,7 @@ export function toAreaDashboard(
   const targets = dataAsOf ? plan.get(dataAsOf.slice(0, 7)) : undefined;
   return {
     area: { ...area, dataAsOf },
-    totals: toAreaTotals(units, targets),
+    totals: toAreaTotals(units, targets, positions),
     units,
   };
 }

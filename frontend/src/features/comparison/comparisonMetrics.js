@@ -4,7 +4,13 @@ const DPK_SEGMENTS = ["Total", "Tabungan", "Giro", "Deposito", "CASA"];
 const LOAN_SEGMENTS = ["Total", "Mikro", "Small", "Konsumer"];
 
 export const TOTAL_SEGMENT = "Total";
-export const GROWTH_LABELS = ["DtD", "MtD", "MoM", "YtD", "YoY"];
+export const GROWTH_PERIODS = [
+  { id: "dtd", label: "DtD" },
+  { id: "mtd", label: "MtD" },
+  { id: "mom", label: "MoM" },
+  { id: "ytd", label: "YtD" },
+  { id: "yoy", label: "YoY" },
+];
 export const COLLAPSED_COUNT = 5;
 
 export const COMPARISON_METRICS = [

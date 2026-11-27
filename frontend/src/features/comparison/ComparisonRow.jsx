@@ -1,8 +1,9 @@
 import ChangeText from "../../components/common/ChangeText";
-import { formatPercent, formatPercentFlexible, formatRupiah, getAchievement } from "../../utils/format";
+import { formatPercent, formatPercentFlexible, formatRupiah, formatSignedChange, getAchievement } from "../../utils/format";
 import { getStatus } from "../../utils/status";
+import { MOVE_TEXT, getChangeMove } from "../../utils/trend";
 import { achievementTone } from "../area/metricText";
-import { GROWTH_LABELS } from "./comparisonMetrics";
+import { GROWTH_PERIODS } from "./comparisonMetrics";
 
 const BAR = "rounded-sm bg-bri-cakrawala";
 const PREVIOUS_BAR = "rounded-sm bg-slate-300";
@@ -95,7 +96,7 @@ function RiskText({ item }) {
       <span className={`block text-xs ${tone}`}>
         {riskPosition(item)} batas maks {formatPercentFlexible(item.max)}
       </span>
-      <GrowthLine />
+      <GrowthLine growth={item.growth} unit="pp" higherIsBetter={false} />
     </span>
   );
 }
@@ -112,17 +113,24 @@ function TargetText({ item }) {
           <span className={achievementTone(achievement)}>{formatPercent(achievement)}</span> dari target {formatRupiah(item.target)}
         </span>
       )}
-      <GrowthLine />
+      <GrowthLine growth={item.growth} unit="percent" higherIsBetter />
     </span>
   );
 }
 
-function GrowthLine() {
+/** Change per period under a row: percent for balances, percentage points for KOL2/NPL. */
+function GrowthLine({ growth, unit, higherIsBetter }) {
   return (
     <span className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-slate-500">
-      {GROWTH_LABELS.map((label) => (
-        <span key={label}>{label} —</span>
-      ))}
+      {GROWTH_PERIODS.map(({ id, label }) => {
+        const change = growth?.[id] ?? null;
+        const tone = change == null ? "" : MOVE_TEXT[getChangeMove(change, higherIsBetter)];
+        return (
+          <span key={id}>
+            {label} <span className={`font-medium ${tone}`}>{formatSignedChange(change, unit)}</span>
+          </span>
+        );
+      })}
     </span>
   );
 }

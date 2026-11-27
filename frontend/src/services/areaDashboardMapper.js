@@ -2,7 +2,7 @@ import { isActionable, sortByStatus } from "../utils/status";
 import { getUnitTypeLabel, getUpdatedAt, riskLevel, toAlerts, toLevel, worstLevel } from "./ukoDetail";
 
 function metric(item, level = "normal") {
-  return { value: item.value, target: item.target ?? null, level };
+  return { value: item.value, target: item.target ?? null, growth: item.growth ?? null, level };
 }
 
 function riskMetric(alerts, id, risk) {

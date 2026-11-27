@@ -57,6 +57,16 @@ export function formatPoin(value) {
   return `${numberFormat(SMALL_POIN_DIGITS).format(small)} poin`;
 }
 
+/** Signed change with its unit: "+0,4%" for percent, "−0,12 pp" for percentage points. */
+export function formatSignedChange(value, unit = "percent") {
+  if (value == null) return "—";
+  const digits = unit === "pp" ? 2 : 1;
+  const rounded = roundTo(Math.abs(value), digits);
+  const sign = rounded === 0 ? "" : value > 0 ? "+" : "−";
+  const text = `${sign}${numberFormat(0, digits).format(rounded)}`;
+  return unit === "pp" ? `${text} pp` : `${text}%`;
+}
+
 export function getAchievement(actual, target) {
   if (actual == null || !target) return null;
   return (actual / target) * 100;

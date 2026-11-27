@@ -80,6 +80,7 @@ export class UkoService {
       ratios: slice.ratios ?? [],
       forecasts,
       targets: record.targets ?? NO_TARGETS,
+      positions: record.positions ?? {},
     };
   }
 }
