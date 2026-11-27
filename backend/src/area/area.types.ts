@@ -1,4 +1,5 @@
 import { Alert, UkoStatus } from '../uko/uko.types.js';
+import { Growth } from './growth.js';
 
 export interface AreaSummary {
   code: string;
@@ -6,14 +7,18 @@ export interface AreaSummary {
   region: { code: string; name: string };
 }
 
+/** A balance with its RKAP target and its percent change per period. */
 export interface AmountValue {
   value: number;
   target: number | null;
+  growth: Growth;
 }
 
+/** KOL2 or NPL in percent with its limit and its percentage-point change per period. */
 export interface RiskValue {
   value: number | null;
   max: number;
+  growth: Growth;
 }
 
 /** One unit's latest figures as shown on the area grid; loan fields are null without lending. */

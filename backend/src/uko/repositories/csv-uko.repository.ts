@@ -24,8 +24,10 @@ import {
   shareSeries,
 } from '../data/portfolio-series.js';
 import { DEFAULT_PERIOD, PERIOD_OPTIONS, emptySlice } from '../data/periods.js';
+import { sumSeries, toPeriodPositions } from '../data/period-positions.js';
 import { RKAP_UKO_FILE, RkapPlan, readRkapTable } from '../data/rkap-csv.js';
 import {
+  PeriodPositions,
   UkoPeriodSlice,
   UkoRecord,
   UkoSummary,
@@ -35,6 +37,7 @@ import { UkoRepository } from './uko.repository.js';
 
 const DATA_TIME = 'T06:00:00+07:00';
 const KPI_TARGETS = { dpk: 'dpkIws', kredit: 'totalOs' } as const;
+const NWS_CATEGORIES = new Set(['tabungan', 'giro-nws', 'deposito-nws']);
 
 type SeriesByOffice = Map<string, DailyValue[]>;
 
@@ -93,6 +96,7 @@ export class CsvUkoRepository extends UkoRepository {
       records.set(office.code, {
         defaultPeriod: DEFAULT_PERIOD,
         targets,
+        positions: officePositions(days, officeCategories, portfolio),
         uko: {
           code: office.code,
           name: office.name,
@@ -171,6 +175,28 @@ function officePortfolio(
       ckpn: sources.ckpn.get(code) ?? emptyLike(totalDays),
     },
   };
+}
+
+/** Period-end and comparison-point figures behind the comparison growth lines. */
+function officePositions(
+  dpkIws: DailyValue[],
+  categories: { id: string; days: DailyValue[] }[],
+  portfolio: OfficePortfolio,
+): PeriodPositions {
+  const loans = portfolio.loans;
+  const risk = (id: string) =>
+    loans?.risks.find((item) => item.id === id)?.days;
+  return toPeriodPositions({
+    dpkIws,
+    dpkNws: sumSeries(
+      categories
+        .filter((category) => NWS_CATEGORIES.has(category.id))
+        .map((category) => category.days),
+    ),
+    totalOs: loans?.segments.find((segment) => segment.id === 'total')?.days,
+    kol2: risk('kol2'),
+    npl: risk('npl'),
+  });
 }
 
 /** The office's RKAP targets for the month of its latest data. */

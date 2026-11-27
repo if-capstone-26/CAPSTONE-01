@@ -1,4 +1,9 @@
-import { Kpi, UkoDetail } from '../uko/uko.types.js';
+import {
+  Kpi,
+  PeriodPositions,
+  Positions,
+  UkoDetail,
+} from '../uko/uko.types.js';
 import { toAreaDashboard } from './area-dashboard.js';
 
 const AREA = {
@@ -34,6 +39,7 @@ function detail(
   kpis: Kpi[],
   dataAsOf = '2026-10-31T06:00:00+07:00',
   targets: UkoDetail['targets'] = { dpkIws: null, dpkNws: null, totalOs: null },
+  positions: PeriodPositions = {},
 ): UkoDetail {
   return {
     uko: {
@@ -57,6 +63,7 @@ function detail(
     ratios: [],
     forecasts: {},
     targets,
+    positions,
   };
 }
 
@@ -111,8 +118,8 @@ describe('toAreaDashboard', () => {
   });
 
   it('weights KOL2 and NPL by each unit total OS', () => {
-    expect(dashboard.totals.kol2).toEqual({ value: 5, max: 5 });
-    expect(dashboard.totals.npl).toEqual({ value: 1.75, max: 3 });
+    expect(dashboard.totals.kol2).toMatchObject({ value: 5, max: 5 });
+    expect(dashboard.totals.npl).toMatchObject({ value: 1.75, max: 3 });
   });
 
   it('dates the area by its most recent unit', () => {
@@ -124,8 +131,8 @@ describe('toAreaDashboard', () => {
 
   it('leaves risk empty for an area without lending units', () => {
     const empty = toAreaDashboard(AREA, [detail('1003', [kpi('dpk', 50)])]);
-    expect(empty.totals.kol2).toEqual({ value: null, max: 5 });
-    expect(empty.totals.totalOs).toEqual({ value: 0, target: null });
+    expect(empty.totals.kol2).toMatchObject({ value: null, max: 5 });
+    expect(empty.totals.totalOs).toMatchObject({ value: 0, target: null });
   });
 
   it('takes the area RKAP targets of the month of its latest data', () => {
@@ -135,9 +142,9 @@ describe('toAreaDashboard', () => {
       ['2026-10', { dpkIws: 120, dpkNws: 20, totalOs: 110 }],
     ]);
     const { totals } = toAreaDashboard(AREA, units, plan);
-    expect(totals.dpkIws).toEqual({ value: 100, target: 120 });
-    expect(totals.dpkNws).toEqual({ value: 16, target: 20 });
-    expect(totals.totalOs).toEqual({ value: 100, target: 110 });
+    expect(totals.dpkIws).toMatchObject({ value: 100, target: 120 });
+    expect(totals.dpkNws).toMatchObject({ value: 16, target: 20 });
+    expect(totals.totalOs).toMatchObject({ value: 100, target: 110 });
   });
 
   it('gives each unit its own RKAP targets and keeps the area plan for the totals', () => {
@@ -159,9 +166,9 @@ describe('toAreaDashboard', () => {
       dpkNws: { value: 16, target: 12 },
       totalOs: { value: 80, target: 90 },
     });
-    expect(rows[1].dpkIws).toEqual({ value: 50, target: 40 });
-    expect(totals.dpkIws).toEqual({ value: 150, target: 150 });
-    expect(totals.dpkNws).toEqual({ value: 32, target: 20 });
+    expect(rows[1].dpkIws).toMatchObject({ value: 50, target: 40 });
+    expect(totals.dpkIws).toMatchObject({ value: 150, target: 150 });
+    expect(totals.dpkNws).toMatchObject({ value: 32, target: 20 });
   });
 
   it('keeps targets empty when the plan has no entry for the data month', () => {
@@ -172,5 +179,90 @@ describe('toAreaDashboard', () => {
       plan,
     );
     expect(totals.dpkIws.target).toBeNull();
+  });
+});
+
+function position(
+  current: Partial<Positions>,
+  baseline: Partial<Positions>,
+): PeriodPositions {
+  const empty = {
+    dpkIws: null,
+    dpkNws: null,
+    totalOs: null,
+    kol2: null,
+    npl: null,
+  };
+  return {
+    dtd: {
+      current: { ...empty, ...current },
+      baseline: { ...empty, ...baseline },
+    },
+  };
+}
+
+const grower = (code: string, positions: PeriodPositions) =>
+  detail(
+    code,
+    [
+      kpi('dpk', 100),
+      kpi('kredit', 100),
+      kpi('kol2', 2, { unit: 'percent', targetMax: 5 }),
+      kpi('npl', 1, { unit: 'percent', targetMax: 3 }),
+    ],
+    undefined,
+    undefined,
+    positions,
+  );
+
+describe('toAreaDashboard growth', () => {
+  it('gives each unit percent growth for balances and point change for KOL2/NPL', () => {
+    const { units } = toAreaDashboard(AREA, [
+      grower(
+        '1001',
+        position(
+          { dpkIws: 110, dpkNws: 20, totalOs: 100, kol2: 3, npl: 1 },
+          { dpkIws: 100, dpkNws: 16, totalOs: 80, kol2: 2.5, npl: 1.2 },
+        ),
+      ),
+    ]);
+    const [unit] = units;
+    expect(unit.dpkIws.growth.dtd).toBe(10);
+    expect(unit.dpkNws.growth.dtd).toBe(25);
+    expect(unit.totalOs!.growth.dtd).toBe(25);
+    expect(unit.kol2!.growth.dtd).toBe(0.5);
+    expect(unit.npl!.growth.dtd).toBe(-0.2);
+    expect(unit.dpkIws.growth.mtd).toBeNull();
+  });
+
+  it('grows area totals from summed balances and OS-weighted risk', () => {
+    const { totals } = toAreaDashboard(AREA, [
+      grower(
+        '1001',
+        position(
+          { dpkIws: 100, totalOs: 100, kol2: 2 },
+          { dpkIws: 50, totalOs: 100, kol2: 1 },
+        ),
+      ),
+      grower(
+        '1002',
+        position(
+          { dpkIws: 300, totalOs: 300, kol2: 6 },
+          { dpkIws: 100, totalOs: 100, kol2: 2 },
+        ),
+      ),
+    ]);
+    expect(totals.dpkIws.growth.dtd).toBe(166.7);
+    expect(totals.totalOs.growth.dtd).toBe(100);
+    expect(totals.kol2.growth.dtd).toBe(3.5);
+  });
+
+  it('leaves growth empty when a comparison point is missing', () => {
+    const { totals } = toAreaDashboard(AREA, [
+      grower('1001', position({ dpkIws: 100 }, { dpkIws: 50 })),
+      grower('1002', position({ dpkIws: 100 }, {})),
+    ]);
+    expect(totals.dpkIws.growth.dtd).toBeNull();
+    expect(totals.kol2.growth.dtd).toBeNull();
   });
 });

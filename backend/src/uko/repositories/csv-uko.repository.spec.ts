@@ -136,6 +136,33 @@ describe('CsvUkoRepository', () => {
     expect(ckpn?.change).toBe(0);
   });
 
+  it('keeps each period end and comparison point for the growth lines', async () => {
+    const record = await repository.findByCode('1001');
+    const last = fixtureDates().length - 1;
+    const dtd = record?.positions?.dtd;
+    expect(dtd?.current.dpkIws).toBe(fixtureBalance('1001', last));
+    expect(dtd?.baseline.dpkIws).toBe(fixtureBalance('1001', last - 1));
+    expect(dtd?.current.totalOs).toBe(fixtureLoan('1001', last));
+    expect(dtd?.current.kol2).toBeCloseTo(2);
+    expect(dtd?.current.dpkNws).toBeGreaterThan(0);
+    expect(Object.keys(record?.positions ?? {})).toEqual([
+      'dtd',
+      'mtd',
+      'mom',
+      'ytd',
+      'yoy',
+    ]);
+  });
+
+  it('leaves loan positions empty for offices without lending', async () => {
+    const record = await repository.findByCode('1002');
+    expect(record?.positions?.dtd.current).toMatchObject({
+      totalOs: null,
+      kol2: null,
+      npl: null,
+    });
+  });
+
   it('leaves out loan metrics for offices without lending', async () => {
     const record = await repository.findByCode('1002');
     const slice = record?.periods['dtd'];

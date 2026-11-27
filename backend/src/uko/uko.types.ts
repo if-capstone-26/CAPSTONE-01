@@ -89,7 +89,26 @@ export interface UkoDetail {
   ratios: Ratio[];
   forecasts: Record<string, ForecastPoint>;
   targets: UkoTargets;
+  positions: PeriodPositions;
 }
+
+/** Balances (rupiah) and KOL2/NPL shares of Total OS (percent); loan fields are null without lending. */
+export interface Positions {
+  dpkIws: number | null;
+  dpkNws: number | null;
+  totalOs: number | null;
+  kol2: number | null;
+  npl: number | null;
+}
+
+/** An office's figures at the end of a period and at that period's comparison point. */
+export interface PeriodPosition {
+  current: Positions;
+  baseline: Positions;
+}
+
+/** One position pair per period id (dtd, mtd, mom, ytd, yoy). */
+export type PeriodPositions = Record<string, PeriodPosition>;
 
 /** A financial ratio in percent with its change in percentage points; null when not applicable. */
 export interface Ratio {
@@ -114,5 +133,6 @@ export interface UkoRecord {
   uko: UkoSummary;
   defaultPeriod: string;
   targets?: UkoTargets;
+  positions?: PeriodPositions;
   periods: Record<string, UkoPeriodSlice>;
 }

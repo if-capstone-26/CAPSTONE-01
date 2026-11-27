@@ -129,16 +129,21 @@ Yang dipakai dari tiap unit: nama, kode, status, peringatan EWS, DPK IWS (KPI `d
 
 Agregasinya ada di `backend/src/area/area-dashboard.ts`; frontend hanya memetakan hasilnya di `frontend/src/services/areaDashboardMapper.js`.
 
+Setiap `dpkIws`, `dpkNws`, `totalOs`, `kol2`, dan `npl` (di `totals` maupun tiap unit) juga membawa `growth`: perubahan per periode `dtd`, `mtd`, `mom`, `ytd`, `yoy`, dengan jendela dan titik banding yang sama dengan pilihan periode di dashboard UKO. DPK dan Total OS dalam persen, sedangkan KOL2 dan NPL dalam poin persentase (pp). Untuk total area, saldo dijumlahkan dulu sebelum dihitung persennya, dan KOL2/NPL dibandingkan sebagai rata-rata tertimbang Total OS di kedua titik. Nilainya `null` kalau titik banding tidak ada (misalnya YoY tanpa data tahun lalu). Bahan hitungnya ada di `positions` pada `GET /uko/:code`: nilai akhir periode (`current`) dan nilai titik banding (`baseline`) per periode, dibentuk di `backend/src/uko/data/period-positions.ts`. Perbandingan antar-area dan antar-unit kerja menampilkannya di bawah tiap baris, misalnya `DtD +0,1%` atau `MtD +0,5 pp`.
+
 ```json
 {
   "area": { "code": "MEDAN-1", "name": "Area Medan 1",
             "region": { "code": "REGION-1", "name": "Region 1 (Sumatera Utara)" },
             "dataAsOf": "2026-10-31T06:00:00+07:00" },
   "totals": { "unitCount": 16, "loanUnitCount": 12, "noLoanUnitCount": 4,
-              "dpkIws": { "value": 3116169024785, "target": 3144828149988 },
+              "dpkIws": { "value": 3116169024785, "target": 3144828149988,
+                          "growth": { "dtd": 0.1, "mtd": 1.4, "mom": 1.4, "ytd": 8.9, "yoy": 1.7 } },
               "dpkNws": { "value": 2476200459353, "target": 2708213877995 },
               "totalOs": { "value": 2952175321580, "target": 2970743560685 },
-              "kol2": { "value": 4.9, "max": 5 }, "npl": { "value": 2.62, "max": 3 },
+              "kol2": { "value": 4.9, "max": 5,
+                        "growth": { "dtd": 0, "mtd": 0.5, "mom": 0.5, "ytd": 0.85, "yoy": 1.3 } },
+              "npl": { "value": 2.62, "max": 3 },
               "ckpn": { "value": 81736629664, "change": 23470744662 } },
   "units": [
     { "code": "1005", "name": "UNIT Medan 1 1 2", "hasLoans": true,
