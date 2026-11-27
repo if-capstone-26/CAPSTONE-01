@@ -24,6 +24,14 @@ class Result:
         return self.generator.startswith("template") and bool(self.errors)
 
 
+class GenerationFailed(ValueError):
+    """Every attempt was rejected and `fallback` is off; `history` holds the errors of each attempt."""
+
+    def __init__(self, message: str, history: list[list[str]]):
+        super().__init__(message)
+        self.history = history
+
+
 def parse(text: str):
     try:
         return json.loads(text)
@@ -38,7 +46,7 @@ def generate(
 
     A server error (OllamaError) is not retried here: it would fail again for every UKO, so it propagates.
     `few_shot=False` leaves the worked example out of the prompt, as for a fine-tuned model.
-    Raises ValueError when every attempt is invalid and `fallback` is off.
+    Raises GenerationFailed (a ValueError) when every attempt is invalid and `fallback` is off.
     """
     view = llm_view(payload)
     schema = model_schema(payload)
@@ -54,8 +62,9 @@ def generate(
         history.append(errors)
         previous = text
     if not fallback:
-        raise ValueError(f"UKO {payload['uko']['code']}: no valid output after {attempts} attempts: {history[-1]}")
+        raise GenerationFailed(f"UKO {payload['uko']['code']}: no valid output after {attempts} attempts: {history[-1]}",
+                               history)
     return Result(normalise(template_output(payload), payload), TemplateClient.name, attempts, history)
 
 
-__all__ = ["Result", "generate", "OllamaError"]
+__all__ = ["GenerationFailed", "Result", "generate", "OllamaError"]

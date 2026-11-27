@@ -1,5 +1,6 @@
 # LoRA fine-tuning and evaluation of the LLM summary model (scripts/train_lora.py, scripts/evaluate_llm.py,
-# scripts/finetune/). Not used by Docker or CI; install on the GPU machine in its own venv.
+# scripts/finetune/). Not used by Docker or CI; install on the GPU machine only. On a rented GPU image that already
+# has PyTorch (e.g. the vast.ai PyTorch template, env /venv/main) install into that env and skip the torch step.
 # Install PyTorch first for that machine's CUDA (https://pytorch.org/get-started/locally/), e.g.
 #   pip install torch==2.4.1 --index-url https://download.pytorch.org/whl/cu121
 # On a laptop without a GPU the CPU build is enough to check the pipeline with Qwen/Qwen2.5-0.5B-Instruct:
@@ -8,5 +9,8 @@
 transformers==4.46.3
 peft==0.13.2
 accelerate==1.1.1
-# 4-bit QLoRA (--quantize-4bit), CUDA on Linux only
-bitsandbytes==0.44.1; sys_platform == "linux"
+# 4-bit QLoRA (--quantize-4bit, CUDA on Linux only) also needs bitsandbytes, installed by hand and only then:
+#   pip install "bitsandbytes>=0.45"
+# It is not pinned here: peft imports it whenever it is installed, and 0.44.x imports triton.ops, which recent
+# Triton (shipped with recent PyTorch) no longer has, so even a run without --quantize-4bit stops with
+# "No module named 'triton.ops'". Fix: pip uninstall -y bitsandbytes (bf16 LoRA on a 48 GB GPU needs no 4-bit).

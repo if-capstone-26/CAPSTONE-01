@@ -328,13 +328,21 @@ attempts (the rest would fall back to the template), recommendations copied from
 with the dataset's recommendations, the same priority-1 recommendation, and seconds per example.
 
 ```bash
-# GPU machine, own venv: PyTorch for its CUDA first (see the file), then
+# GPU machine: PyTorch for its CUDA first (see the file; a PyTorch image already has it), then
 pip install -r ml/requirements-finetune.txt
 python ml/scripts/train_lora.py --base-model Qwen/Qwen2.5-0.5B-Instruct --limit 4 --max-steps 2   # pipeline check
-python ml/scripts/train_lora.py --quantize-4bit                                                  # Qwen 2.5 7B
-python ml/scripts/evaluate_llm.py --provider ollama --ews-alerts ml/reports/ews_alerts.json        # base, few-shot
-python ml/scripts/evaluate_llm.py --provider hf --adapter ml/finetune/adapter --no-few-shot     --ews-alerts ml/reports/ews_alerts.json                                                      # fine-tuned
+python ml/scripts/train_lora.py                    # Qwen 2.5 7B in bf16, 40 GB+ GPU (add --quantize-4bit for 16–24 GB)
+python ml/scripts/evaluate_llm.py --provider hf --ews-alerts ml/reports/ews_alerts.json            # base, few-shot
+python ml/scripts/evaluate_llm.py --provider hf --ews-alerts ml/reports/ews_alerts.json \
+    --adapter ml/finetune/adapter --no-few-shot                                                  # fine-tuned
 ```
+
+The dataset, adapter and evaluation are made on the GPU machine and are not committed, so copy the code there
+without `.env` or credentials (`git archive --format=tar.gz -o capstone-ml.tar.gz HEAD ml`, then `scp`), run inside
+`tmux` (it survives a dropped SSH session), and download `ml/finetune/adapter/` and `ml/finetune/eval/` before the
+machine is stopped: a rented instance without a volume loses its disk. `--provider hf` for both sides keeps the
+decoding the same (greedy, no schema), so the comparison is fair; `--provider ollama` is the production setup with
+the schema. The first run is reported in `reports/finetune_evaluation.md`.
 
 Results go to `ml/finetune/eval/<client>-<split>.json` (summary plus every judged example). The template scores
 full marks by construction (it is the teacher); the comparison that matters is base Qwen against the fine-tuned

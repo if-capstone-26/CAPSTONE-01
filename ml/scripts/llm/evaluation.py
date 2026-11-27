@@ -22,7 +22,7 @@ import pandas as pd
 from clustering.model import ClusterModel
 
 from .clients import Client
-from .generate import generate
+from .generate import GenerationFailed, generate
 from .inputs import Context, build_context, build_input, llm_view
 
 
@@ -53,8 +53,9 @@ def judge(example: dict, ctx: Context, client: Client, few_shot: bool) -> Judged
     started = time.perf_counter()
     try:
         result = generate(payload, client, fallback=False, few_shot=few_shot)
-    except ValueError:
-        return Judged(meta["uko_code"], meta["as_of"], False, 0, time.perf_counter() - started)
+    except GenerationFailed as failed:  # kept with every attempt's errors, to see why the model failed
+        return Judged(meta["uko_code"], meta["as_of"], False, len(failed.history), time.perf_counter() - started,
+                      errors=failed.history)
     seconds = time.perf_counter() - started
     expected = titles(json.loads(example["messages"][-1]["content"]))
     got = titles(result.output)

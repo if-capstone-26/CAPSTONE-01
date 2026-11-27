@@ -35,6 +35,9 @@ class TransformersClient:
             attention_mask=torch.ones_like(ids),
             max_new_tokens=self.max_new_tokens,
             do_sample=False,
+            temperature=None,  # unset the model's sampling defaults (generation_config.json), unused when greedy
+            top_p=None,
+            top_k=None,
             pad_token_id=self.tokenizer.pad_token_id or self.tokenizer.eos_token_id,
         )
         return self.tokenizer.decode(out[0, ids.shape[1]:], skip_special_tokens=True)

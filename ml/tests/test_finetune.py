@@ -23,6 +23,7 @@ from clustering.model import ClusterModel  # noqa: E402
 from finetune.config import IGNORE_INDEX  # noqa: E402
 from finetune.data import encode, encode_all, pad_batch  # noqa: E402
 from llm.clients import TemplateClient  # noqa: E402
+from llm.config import MAX_ATTEMPTS  # noqa: E402
 from llm.evaluation import evaluate, summary  # noqa: E402
 from llm.finetune import build_dataset, period_ends  # noqa: E402
 from llm.metrics import load_llm_series  # noqa: E402
@@ -108,6 +109,9 @@ class EvaluationTest(unittest.TestCase):
         result = summary(self.run_eval(GarbageClient()), GarbageClient.name, True)
         self.assertEqual((result["valid"], result["valid_first_attempt"]), (0.0, 0.0))
         self.assertIsNone(result["recommendation_overlap"])
+        judged = self.run_eval(GarbageClient(), self.examples[:1])[0]
+        self.assertEqual(judged.attempts, MAX_ATTEMPTS)
+        self.assertTrue(all("JSON tidak valid" in errors[0] for errors in judged.errors))
 
     def test_an_input_that_differs_from_the_dataset_is_refused(self):
         changed = copy.deepcopy(self.examples[:1])
