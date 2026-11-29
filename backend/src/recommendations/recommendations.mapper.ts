@@ -1,5 +1,6 @@
 import { Prisma } from '../generated/prisma/client.js';
 import { toDateOnly, toId, toNumber } from '../common/serialize.js';
+import { llmDetailsByTitle } from './llm-details.js';
 import { MAX_SELECTIONS_PER_RUN } from './recommendations.constants.js';
 
 export const runViewInclude = {
@@ -40,6 +41,7 @@ export function toRunView(
   const selected = new Set(
     selections.map((s) => s.runClusterRecommendationId.toString()),
   );
+  const details = llmDetailsByTitle(run.metrics);
   const submittedAt = selections.length
     ? new Date(
         Math.min(...selections.map((s) => s.selectedAt.getTime())),
@@ -70,6 +72,7 @@ export function toRunView(
         source: item.recommendation.source,
         displayScore: toNumber(item.displayScore),
         rank: item.rank,
+        details: details.get(item.recommendation.title) ?? null,
         selected: selected.has(item.id.toString()),
       })),
     })),

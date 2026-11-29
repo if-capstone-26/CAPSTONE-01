@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Check } from "lucide-react";
+import { Check, Info } from "lucide-react";
 import Panel from "../../components/common/Panel";
+import RecommendationDetails from "./RecommendationDetails";
 import { ErrorRetry, SkeletonLines } from "../../components/common/AsyncState";
 import { formatShortDate } from "../../utils/format";
 
@@ -48,6 +49,11 @@ function RecommendationList({ recommendations, onSave }) {
   const [isSaved, setIsSaved] = useState(recommendations.selectedIds.length > 0);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState(null);
+  const [openId, setOpenId] = useState(null);
+
+  function toggleDetails(id) {
+    setOpenId((current) => (current === id ? null : id));
+  }
 
   const isFull = selectedIds.length >= MAX_SELECTION;
   const isLocked = isSaved || isSaving;
@@ -79,9 +85,9 @@ function RecommendationList({ recommendations, onSave }) {
           const isChecked = selectedIds.includes(item.id);
           const isDisabled = isLocked || (!isChecked && isFull);
           return (
-            <li key={item.id}>
+            <li key={item.id} className="relative">
               <label
-                className={`flex items-start gap-3 rounded-lg border px-4 py-3 text-sm transition-colors ${
+                className={`flex items-start gap-3 rounded-lg border py-3 pl-4 pr-12 text-sm transition-colors ${
                   isChecked ? "border-bri-nusantara bg-bri-mentari text-bri-navy" : "border-slate-200 text-slate-700"
                 } ${isDisabled ? "cursor-not-allowed" : "cursor-pointer hover:border-slate-300"} ${
                   !isChecked && isDisabled ? "opacity-50" : ""
@@ -96,6 +102,19 @@ function RecommendationList({ recommendations, onSave }) {
                 />
                 <span>{item.text}</span>
               </label>
+              <button
+                type="button"
+                onClick={() => toggleDetails(item.id)}
+                aria-expanded={openId === item.id}
+                aria-controls={`rekomendasi-detail-${item.id}`}
+                aria-label={`Detail rekomendasi: ${item.text}`}
+                className={`absolute right-3 top-3 rounded-full p-0.5 hover:bg-slate-100 hover:text-bri-nusantara focus-visible:outline-2 focus-visible:outline-bri-nusantara ${
+                  openId === item.id ? "text-bri-nusantara" : "text-slate-400"
+                }`}
+              >
+                <Info size={16} aria-hidden="true" />
+              </button>
+              {openId === item.id && <RecommendationDetails id={`rekomendasi-detail-${item.id}`} item={item} />}
             </li>
           );
         })}

@@ -1,5 +1,6 @@
 import { ApiError, apiFetch } from "./api";
 import { BASE_PERIOD_ID, PERIOD_IDS, toConditionSummary, toUkoDashboard } from "./ukoDashboardMapper";
+import { toLevel } from "./ukoDetail";
 
 export function getCurrentUser() {
   return apiFetch("/me");
@@ -35,12 +36,32 @@ export async function saveRecommendations(runId, selectedIds) {
   return toPanelData(run);
 }
 
+/** Maps the LLM details of a recommendation to status levels; null for rule-based items. */
+function toDetails(details) {
+  if (!details) return null;
+  return {
+    level: details.urgency ? toLevel(details.urgency) : null,
+    metrics: details.metrics.map((metric) => ({
+      key: metric.key,
+      label: metric.label,
+      level: metric.urgency ? toLevel(metric.urgency) : null,
+      trend: metric.trend,
+      insight: metric.insight,
+    })),
+  };
+}
+
 function toPanelData(run) {
   return {
     runId: run.id,
     generatedAt: run.generatedAt,
     items: run.clusters.flatMap((cluster) =>
-      cluster.items.map((item) => ({ id: item.id, text: item.title }))
+      cluster.items.map((item) => ({
+        id: item.id,
+        text: item.title,
+        body: item.body,
+        details: toDetails(item.details),
+      }))
     ),
     selectedIds: run.selectedItemIds,
   };
