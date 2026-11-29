@@ -31,7 +31,7 @@ The API runs on `http://localhost:3000/api` by default.
 | GET    | `/api/me`                | user   | Caller profile, role label, UKO / area / region       |
 | GET    | `/api/uko`               | user   | UKO summaries within the caller's jurisdiction        |
 | GET    | `/api/uko/:code?period=` | user   | Dashboard detail (`403` outside jurisdiction, `404` unknown) |
-| GET    | `/api/recommendations/current` | UKO | Latest run (`404` if none yet) |
+| GET    | `/api/recommendations/current` | UKO | Latest LLM (ingested) run, else latest `rules-v1` run (`404` if none yet) |
 | POST   | `/api/recommendations/runs` | UKO | Generate a run from the latest KPI period |
 | GET    | `/api/recommendations/runs/:runId` | UKO | One of the caller's runs |
 | POST   | `/api/recommendations/runs/:runId/selections` | UKO | Save picks once per run: `{ itemIds: string[], note? }` (max 3; `409` if already saved) |
@@ -100,6 +100,8 @@ Both ingests accept an optional `inputHash` (64 hex characters) and keep it in `
 4. **Select:** saving picks fires `trg_selection_score`, which bumps all four score scopes, so chosen recommendations rank higher in later runs.
 
 The ML service can replace steps 1–2 by `POST /api/ingest/runs`; ranking (step 3) still applies. Clusters may reference catalog templates (`templateCode`) and existing (`recommendationId`) or new (`title`/`body`) recommendations.
+
+`GET /api/recommendations/current` prefers ingested runs (the LLM job of `ml/scripts/run_llm.py --post`, any `modelVersion` other than `rules-v1`) over rule-based ones, even when a rule-based run is newer; a UKO without an LLM run still gets its latest `rules-v1` run. Each run item carries `details`: for LLM runs, the recommendation's `urgency` and the `metrics` it relates to (`key`, `label`, `urgency`, `trend`, `insight`), read from the LLM `output` stored in the run's `metrics` (`src/recommendations/llm-details.ts`); `null` for rule-based items, whose `body` is the catalog text. The UKO dashboard shows them behind the ⓘ button of each recommendation.
 
 ## Structure
 

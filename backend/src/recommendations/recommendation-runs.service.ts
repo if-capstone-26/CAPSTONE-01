@@ -3,7 +3,11 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { ContentSource, RunStatus } from '../generated/prisma/client.js';
+import {
+  ContentSource,
+  Prisma,
+  RunStatus,
+} from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { toNumber } from '../common/serialize.js';
 import { AuthUser } from '../auth/auth.types.js';
@@ -30,17 +34,31 @@ export class RecommendationRunsService {
     private readonly writer: RunWriterService,
   ) {}
 
-  /** Returns the caller's latest completed run, or 404 if none has been generated yet. */
+  /**
+   * Returns the caller's latest completed LLM (ingested) run; without one, the latest rule-based run.
+   * 404 when the caller has no run at all.
+   */
   async getCurrent(user: AuthUser): Promise<RunView> {
-    const latest = await this.prisma.summaryRun.findFirst({
-      where: { userId: user.id, status: RunStatus.completed },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      select: { id: true },
-    });
+    const latest =
+      (await this.latestRun(user, {
+        OR: [
+          { modelVersion: null },
+          { modelVersion: { not: RULES_MODEL_VERSION } },
+        ],
+      })) ?? (await this.latestRun(user, {}));
     if (!latest) {
       throw new NotFoundException('No recommendations generated yet');
     }
     return this.getRun(user, latest.id);
+  }
+
+  /** The caller's newest completed run matching `where`. */
+  private latestRun(user: AuthUser, where: Prisma.SummaryRunWhereInput) {
+    return this.prisma.summaryRun.findFirst({
+      where: { ...where, userId: user.id, status: RunStatus.completed },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { id: true },
+    });
   }
 
   /** Returns one of the caller's runs with clusters, ranked items, and the caller's selections. */

@@ -257,5 +257,72 @@ describe.skipIf(!process.env.DATABASE_URL)(
           expect(run.clusters[0].label).toBe('CoF tinggi');
         });
     });
+
+    it('serves the LLM run as current over a newer rule-based run, with details', async () => {
+      const title = 'Geser komposisi dana ke CASA.';
+      const { body: llm } = await http()
+        .post('/api/ingest/runs')
+        .set('X-Api-Key', INGEST_KEY)
+        .send({
+          ukoCode: '1027',
+          periodStart: '2026-10-01',
+          periodEnd: '2026-10-31',
+          summaryText: 'CoF di atas batas.',
+          modelVersion: 'qwen2.5:7b-instruct+p4',
+          metrics: {
+            input: { metrics: [{ key: 'cof', label: 'CoF' }] },
+            output: {
+              metrics: [
+                {
+                  key: 'cof',
+                  urgency: 'critical',
+                  trend: 'worsening',
+                  insight: 'CoF 3,9% di atas batas 3,5%.',
+                },
+              ],
+              recommendations: [
+                {
+                  title,
+                  related_metrics: ['cof'],
+                  priority: 1,
+                  urgency: 'critical',
+                },
+              ],
+            },
+          },
+          clusters: [
+            {
+              label: 'CoF tinggi',
+              recommendations: [{ title, body: 'Urgensi: critical.' }],
+            },
+          ],
+        })
+        .expect(201);
+
+      await http()
+        .post('/api/recommendations/runs')
+        .set(as(HENDRA))
+        .expect(201);
+
+      await http()
+        .get('/api/recommendations/current')
+        .set(as(HENDRA))
+        .expect(200)
+        .expect(({ body: run }) => {
+          expect(run.id).toBe(llm.id);
+          expect(run.clusters[0].items[0].details).toEqual({
+            urgency: 'critical',
+            metrics: [
+              {
+                key: 'cof',
+                label: 'CoF',
+                urgency: 'critical',
+                trend: 'worsening',
+                insight: 'CoF 3,9% di atas batas 3,5%.',
+              },
+            ],
+          });
+        });
+    });
   },
 );
