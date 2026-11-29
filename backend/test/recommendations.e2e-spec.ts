@@ -224,5 +224,38 @@ describe.skipIf(!process.env.DATABASE_URL)(
           expect(run.clusters[0].items[0].source).toBe('generated');
         });
     });
+
+    it('ingests an ML run addressed by UKO code', async () => {
+      const payload = {
+        ukoCode: '1027',
+        periodStart: '2026-09-01',
+        periodEnd: '2026-09-08',
+        summaryText: 'Ringkasan LLM',
+        modelVersion: 'llm-test',
+        clusters: [
+          {
+            label: 'CoF tinggi',
+            recommendations: [{ title: 'Rekomendasi LLM', body: 'Detail' }],
+          },
+        ],
+      };
+      const send = (body: object) =>
+        http().post('/api/ingest/runs').set('X-Api-Key', INGEST_KEY).send(body);
+
+      await send({ ...payload, ukoCode: '9999' }).expect(400);
+      await send({ ...payload, userId: ids[HENDRA] }).expect(400);
+      const { ukoCode: _code, ...withoutTarget } = payload;
+      await send(withoutTarget).expect(400);
+
+      const { body } = await send(payload).expect(201);
+      await http()
+        .get(`/api/recommendations/runs/${body.id}`)
+        .set(as(HENDRA))
+        .expect(200)
+        .expect(({ body: run }) => {
+          expect(run.summary).toBe('Ringkasan LLM');
+          expect(run.clusters[0].label).toBe('CoF tinggi');
+        });
+    });
   },
 );

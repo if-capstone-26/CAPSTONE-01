@@ -266,6 +266,138 @@ python ml/scripts/post_clustering.py --output payload.json   # locally: only wri
 
 Re-run it whenever `ml/data` or the committed model changes.
 
+## LLM summary and recommendations
+
+`scripts/run_llm.py` writes, per UKO, a summary, one insight per metric with its urgency and trend, and up to 3
+recommendations (the #77 output contract), and with `--post` sends each as a recommendation run to
+`POST /api/ingest/runs` (addressed by `ukoCode`). **Every number is computed by code; the LLM only interprets.**
+
+```bash
+pip install -r ml/requirements-llm.txt
+ollama pull qwen2.5:7b-instruct                                        # once; Ollama must be running
+python ml/scripts/run_ews.py --output ml/reports/ews_alerts.json       # EWS alerts for the input (optional)
+python ml/scripts/run_llm.py --ews-alerts ml/reports/ews_alerts.json --uko 1027 1094
+python ml/scripts/run_llm.py --provider template                       # no model: rule-based text, same contract
+```
+
+In Docker (profile `llm`, not started by a plain `docker compose up`):
+
+```bash
+docker compose --profile llm up -d ollama
+docker compose exec ollama ollama pull qwen2.5:7b-instruct
+docker compose --profile llm run --rm llm                              # EWS -> LLM -> backend, for LLM_UKO_CODES
+```
+
+`OLLAMA_URL`, `OLLAMA_MODEL` and `LLM_UKO_CODES` come from `.env` (see `.env.example`); set
+`OLLAMA_URL=http://host.docker.internal:11434` to use an Ollama installed on the host instead.
+
+**Pipeline.**
+
+1. **Input builder** (`llm/inputs.py`, `llm/metrics.py`): per metric (DPK, Kredit, NPL, Kol-2, CKPN, CoF, CoC,
+   CIR, BOPO) the value on `as_of` (ratios and CKPN over the trailing 30 days), the MoM change (same day a
+   month earlier) and YTD change (vs 31 December), the median and rank inside the UKO's anomaly cluster
+   (`models/anomaly_clustering.json`), and the EWS alerts active or seen in the last 30 days. Lending metrics
+   are left out for offices that do not lend. The code also decides each metric's **urgency** (anomaly score
+   ≥ 1σ / 2σ, EWS ceilings, EWS alert severity) and **trend** (MoM change against the good direction), and
+   states each value's position against the cluster median, and turns every number into an Indonesian display string ("4,2%", "+0,6 pp", "Rp1,23 T"). The model sees only
+   those strings (`llm_view`), never raw floats.
+2. **Prompt** (`llm/prompt.py`): Indonesian system rules, one few-shot example, the UKO input. The input lists
+   up to 8 actions of the operational playbook (`kandidat_tindakan`, see below) that fit the UKO, most relevant
+   first; the model copies its recommendations from them. Each metric also carries a standard action
+   (`contoh_tindakan`, `llm/config.py` `ACTIONS`), used only when no playbook action fits.
+3. **Model** (`llm/clients.py`): Ollama `/api/chat` with `format` = a JSON schema of the text only (constrained
+   decoding): one required insight per metric key, a summary and recommendations; identifiers, urgency and
+   trend are added by code (`from_model`). Temperature 0.2, fixed seed.
+4. **Validation and retry** (`llm/schema.py`, `llm/generate.py`): schema check, priorities 1..n, every number in the text must appear in the input, and it must be used
+   correctly (`llm/consistency.py`): "di atas / di bawah median" must match the code's comparison, a "batas" must
+   be the metric's EWS ceiling (given to the model as `batas_ews`), a MoM / YTD change must be that metric's own change with its unit, an EWS alert may be
+   mentioned only for a metric that has one, and the trend word must match the computed trend. A rejected answer
+   is sent back with the errors, up to 3 attempts; then the rule-based template (`TemplateClient`) is used and
+   the run is tagged `+template-<prompt version>`. Urgency and trend are always reset to the computed values.
+5. **Ingestion** (`llm/ingest.py`): one run per UKO, its cluster as the run cluster, recommendations ranked by
+   priority (`baseScore` 5, 4, 3); the full input and output are stored in the run's `metrics` for audit. UKO
+   without an active operational user are rejected by the backend and skipped.
+
+**Playbook** (`llm/playbook.py`). `ml/playbook/actions.yaml` (#108) holds the operational actions, each with
+its metrics (the first is the main one), an optional `pattern` such as `"kol2_ratio worsening + npl_ratio stable"`
+(trend `improving` / `stable` / `worsening`, or level `warning` / `critical`, where warning also matches
+critical), the office types it applies to, and its public sources (`ml/corpus/manifest.csv`). Loading checks every
+entry (known metrics, pattern metrics among the metrics, at most 160 characters, no numbers but 1–10, sources in
+the manifest) and fails listing the invalid ones. An action fits a UKO when its office type is listed, one of its
+metrics is in the input and its pattern holds; without a pattern, its main metric must be warning or critical.
+Fitting actions are ranked: first the best per main metric (so the top three cover different problems), each pass
+by the main metric's urgency, then worsening before stable before improving, then the more specific pattern. The
+template recommends the top three (only those about a warning / critical metric when the UKO has one).
+
+**Fine-tuning dataset** (`llm/finetune.py`, `scripts/build_finetune_dataset.py`). One chat example per UKO per
+month-end (`--period week` for one per week, about four times more but neighbouring weeks are much alike):
+the system prompt, the UKO input (`llm_view`) and the answer, without the few-shot example, exactly as a
+fine-tuned model will be prompted (`build_messages(few_shot=False)`). Answers come from `generate`, so they pass
+the production validator: the rule-based template by default (playbook recommendations, plain wording), or a
+model with `--provider ollama` (inputs it keeps failing are dropped and counted as `rejected`). Offices are split
+by UKO into train / val / test (80 / 10 / 10, fixed seed), so the test set holds offices never seen in training.
+The feature windows need a year of history, so on `ml/data` the dataset starts in March 2026 (8 month-ends,
+1 024 examples; 36 weeks, 4 608 examples); the longest example is about 19 000 characters, within the
+8 192-token context. EWS alerts come from one `run_ews.py --output` run over the whole history; on an earlier
+date an alert counts if it was detected by then, and as active if it was still seen after it.
+
+```bash
+python ml/scripts/run_ews.py --output ml/reports/ews_alerts.json
+python ml/scripts/build_finetune_dataset.py --ews-alerts ml/reports/ews_alerts.json   # -> ml/finetune/data/
+```
+
+Writes `train.jsonl`, `val.jsonl`, `test.jsonl` (`{"messages": [...], "meta": {...}}` per line) and
+`stats.json` (counts, dates, attempts, most used recommendations) to `ml/finetune/data/`, which is not committed.
+
+**Fine-tuning and evaluation** (`scripts/finetune/`, `scripts/train_lora.py`, `llm/evaluation.py`,
+`scripts/evaluate_llm.py`). A LoRA adapter on every attention and MLP projection of Qwen 2.5 7B Instruct (r 16,
+alpha 32, 2 epochs, learning rate 2e-4, effective batch 8), trained with the loss on the answer only: the prompt is
+rendered by the model's own chat template exactly as at inference, and examples longer than `--max-length`
+(8 192 tokens) are skipped, never cut. `--quantize-4bit` (QLoRA) fits the 7B model in about 16–24 GB of GPU
+memory; check the whole pipeline first on any machine with the 0.5B model. The adapter, tokenizer and
+`train_meta.json` (settings, data counts, losses, device, time) go to `ml/finetune/adapter/`, not committed.
+The evaluation answers a split again through `generate` (same validator, retries and inputs as production; inputs
+are rebuilt and must equal the stored prompts) and reports, per client: valid on the first attempt, valid within 3
+attempts (the rest would fall back to the template), recommendations copied from the playbook candidates, overlap
+with the dataset's recommendations, the same priority-1 recommendation, and seconds per example.
+
+```bash
+# GPU machine: PyTorch for its CUDA first (see the file; a PyTorch image already has it), then
+pip install -r ml/requirements-finetune.txt
+python ml/scripts/train_lora.py --base-model Qwen/Qwen2.5-0.5B-Instruct --limit 4 --max-steps 2   # pipeline check
+python ml/scripts/train_lora.py                    # Qwen 2.5 7B in bf16, 40 GB+ GPU (add --quantize-4bit for 16–24 GB)
+python ml/scripts/evaluate_llm.py --provider hf --ews-alerts ml/reports/ews_alerts.json            # base, few-shot
+python ml/scripts/evaluate_llm.py --provider hf --ews-alerts ml/reports/ews_alerts.json \
+    --adapter ml/finetune/adapter --no-few-shot                                                  # fine-tuned
+```
+
+The dataset, adapter and evaluation are made on the GPU machine and are not committed, so copy the code there
+without `.env` or credentials (`git archive --format=tar.gz -o capstone-ml.tar.gz HEAD ml`, then `scp`), run inside
+`tmux` (it survives a dropped SSH session), and download `ml/finetune/adapter/` and `ml/finetune/eval/` before the
+machine is stopped: a rented instance without a volume loses its disk. `--provider hf` for both sides keeps the
+decoding the same (greedy, no schema), so the comparison is fair; `--provider ollama` is the production setup with
+the schema. The first run is reported in `reports/finetune_evaluation.md`.
+
+Results go to `ml/finetune/eval/<client>-<split>.json` (summary plus every judged example). The template scores
+full marks by construction (it is the teacher); the comparison that matters is base Qwen against the fine-tuned
+adapter on the test UKO. The Transformers client decodes greedily without the JSON schema, so a malformed answer
+counts against the model; serving the adapter in Ollama (merge, convert to GGUF, Modelfile) is a later step.
+
+**Model choice.** Candidates compared for Indonesian quality, cost, structured output and where data goes:
+
+| Candidate | Indonesian | Cost | Structured output | Data / deployment |
+| --- | --- | --- | --- | --- |
+| **Qwen 2.5 7B Instruct (Ollama)** ✅ | good, multilingual training | free, CPU/GPU of the host | JSON schema via `format` | stays on our server |
+| Llama 3.1 8B Instruct (Ollama) | fair, weaker than Qwen in Indonesian | free | JSON schema via `format` | stays on our server |
+| Gemini API | very good | free tier, then per token | native JSON schema | sent to Google |
+| Claude API | very good | per token | tool use / JSON | sent to Anthropic; the team agreed not to put Claude on the VPS |
+
+**Approach.** Prompting with one few-shot example plus schema-constrained decoding; the output shape is enforced
+by the schema and the validator. Fine-tuning (LoRA) uses the dataset above: there is still no set of expert-written
+summaries, so with the template as the teacher the model learns the validated format and the playbook ranking,
+while the wording stays as plain as the template's. The adapter keeps the provider swappable (`OLLAMA_MODEL`, or a
+new client class).
+
 ## Exploratory data analysis
 
 `notebooks/eda.ipynb` explores every dataset (structure, data quality, DPK, loans, ratios, rates, seasonality,
@@ -316,10 +448,34 @@ scripts/clustering/
 ├── evaluate.py            # comparison with the scenario ground truth
 └── report.py              # Markdown report
 scripts/run_clustering.py  # CLI: train + write model, assignments, report
+scripts/llm/
+├── config.py              # model settings, metric catalogue of the LLM input, allowed values
+├── formatting.py          # Indonesian display strings, number extraction
+├── metrics.py             # metric values on a date, MoM / YTD changes
+├── inputs.py              # input builder: cluster stats, EWS alerts, urgency, trend, LLM view
+├── prompt.py              # system prompt, few-shot example, retry message
+├── playbook.py            # operational playbook: load + check, fit and rank actions per UKO
+├── clients.py             # Ollama adapter, rule-based template
+├── schema.py              # output schema, validation, normalisation
+├── consistency.py         # numbers used correctly: median comparison, limits, MoM / YTD
+├── generate.py            # ask -> validate -> retry -> template fallback
+├── ingest.py              # backend /api/ingest/runs payload
+├── finetune.py            # fine-tuning dataset: chat examples per UKO and date, split by UKO
+└── evaluation.py          # a model on a dataset split: validator pass rate, agreement with the dataset
+scripts/finetune/          # LoRA training (needs requirements-finetune.txt; not in Docker)
+├── config.py              # training settings
+├── data.py                # chat examples -> token ids, loss on the answer only
+├── train.py               # model + LoRA adapter + Trainer, saved adapter
+└── hf_client.py           # Transformers model (+ adapter) as an llm Client, for evaluation
+scripts/run_llm.py         # CLI: build inputs, generate, write, post
+scripts/build_finetune_dataset.py # CLI: train / val / test JSONL for fine-tuning
+scripts/train_lora.py      # CLI: train the LoRA adapter
+scripts/evaluate_llm.py    # CLI: evaluate a model on a split
 scripts/post_clustering.py # CLI: assign with the committed model + post to the backend
 notebooks/eda.ipynb
 tests/test_datagen.py, tests/test_ews.py, tests/test_ews_thresholds.py, tests/test_eda.py, tests/test_clustering.py,
-tests/test_clustering_validation.py, tests/test_post_clustering.py
+tests/test_clustering_validation.py, tests/test_post_clustering.py, tests/test_llm.py, tests/test_llm_finetune.py,
+tests/test_finetune.py
 ```
 
 The CI job `ML unit tests (EWS thresholds)` runs the whole `ml/tests` suite on every pull request and on

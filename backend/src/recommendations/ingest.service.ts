@@ -15,14 +15,7 @@ export class IngestService {
 
   /** Stores a run produced by an external (ML) service, ranking its candidates with the same scoring as rule-based runs. */
   async ingestRun(dto: IngestRunDto): Promise<{ id: string }> {
-    const user = await this.prisma.user.findUnique({
-      where: { id: BigInt(dto.userId) },
-    });
-    if (!user || !user.isActive || user.role !== UserRole.operational) {
-      throw new BadRequestException(
-        'userId must reference an active UKO (operational) user',
-      );
-    }
+    const user = await this.resolveUser(dto);
     if (dto.periodEnd < dto.periodStart) {
       throw new BadRequestException('periodEnd must not be before periodStart');
     }
@@ -68,6 +61,38 @@ export class IngestService {
       }),
     });
     return { id: toId(runId) };
+  }
+
+  /** The active operational user named by `userId`, or the one assigned to the UKO `ukoCode`. */
+  private async resolveUser(dto: IngestRunDto) {
+    if ((dto.userId === undefined) === (dto.ukoCode === undefined)) {
+      throw new BadRequestException('Give exactly one of userId or ukoCode');
+    }
+    if (dto.userId !== undefined) {
+      const user = await this.prisma.user.findUnique({
+        where: { id: BigInt(dto.userId) },
+      });
+      if (!user || !user.isActive || user.role !== UserRole.operational) {
+        throw new BadRequestException(
+          'userId must reference an active UKO (operational) user',
+        );
+      }
+      return user;
+    }
+    const user = await this.prisma.user.findFirst({
+      where: {
+        isActive: true,
+        role: UserRole.operational,
+        uko: { code: dto.ukoCode },
+      },
+      orderBy: { id: 'asc' },
+    });
+    if (!user) {
+      throw new BadRequestException(
+        `UKO ${dto.ukoCode} has no active operational user`,
+      );
+    }
+    return user;
   }
 
   /** Resolves referenced cluster template codes, rejecting unknown or inactive ones. */

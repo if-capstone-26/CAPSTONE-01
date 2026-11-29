@@ -108,12 +108,13 @@ jobs:
             ml/requirements-eda.txt
             ml/requirements-ews.txt
             ml/requirements-clustering.txt
+            ml/requirements-llm.txt
 
       - name: Install dependencies
-        run: pip install -r ml/requirements-eda.txt -r ml/requirements-ews.txt -r ml/requirements-clustering.txt
+        run: pip install -r ml/requirements-eda.txt -r ml/requirements-ews.txt -r ml/requirements-clustering.txt -r ml/requirements-llm.txt
 
       # The test modules skip themselves when these imports fail; fail loudly here instead,
-      # so CI can never pass with the EWS or clustering tests skipped.
+      # so CI can never pass with the EWS, clustering or LLM tests skipped.
       - name: Check test dependencies
         run: python -c "import arch, scipy, statsmodels, sklearn"
 

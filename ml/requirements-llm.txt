@@ -1,0 +1,7 @@
+# LLM summary and recommendations (scripts/run_llm.py, scripts/llm/) and the fine-tuning dataset
+# (scripts/build_finetune_dataset.py). The Docker image already installs these. The model runs in Ollama
+# (separate service); this side needs the EWS and clustering stack plus a YAML reader for ml/playbook/actions.yaml,
+# the HTTP calls use the standard library.
+-r requirements-ews.txt
+-r requirements-clustering.txt
+pyyaml==6.0.2

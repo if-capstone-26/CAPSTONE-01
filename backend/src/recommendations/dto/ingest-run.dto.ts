@@ -61,8 +61,17 @@ export class IngestClusterDto {
 }
 
 export class IngestRunDto {
+  /** Operational user the run belongs to; give this or `ukoCode`, not both. */
+  @ValidateIf((o: IngestRunDto) => o.ukoCode === undefined)
   @Matches(/^\d+$/)
-  userId: string;
+  userId?: string;
+
+  /** UKO code (e.g. from the ML pipeline); the run goes to that UKO's active operational user. */
+  @ValidateIf((o: IngestRunDto) => o.userId === undefined)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(32)
+  ukoCode?: string;
 
   @Matches(DATE_ONLY, { message: 'periodStart must be YYYY-MM-DD' })
   periodStart: string;
