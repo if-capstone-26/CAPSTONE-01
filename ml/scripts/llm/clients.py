@@ -16,7 +16,6 @@ from .config import (
     CONTEXT_TOKENS,
     MAX_INSIGHT_CHARS,
     MAX_RECOMMENDATIONS,
-    OLLAMA_TIMEOUT_SECONDS,
     PROMPT_VERSION,
     SEED,
     TEMPERATURE,
@@ -45,9 +44,9 @@ class OllamaError(RuntimeError):
 class OllamaClient:
     """Calls POST /api/chat with `format` = the JSON schema (Ollama structured outputs)."""
 
-    def __init__(self, settings: OllamaSettings, timeout: int = OLLAMA_TIMEOUT_SECONDS):
+    def __init__(self, settings: OllamaSettings, timeout: int | None = None):
         self.settings = settings
-        self.timeout = timeout
+        self.timeout = timeout or settings.timeout
         self.name = f"ollama:{settings.model}"
 
     def request(self, path: str, body: dict | None = None) -> dict:
@@ -65,6 +64,10 @@ class OllamaClient:
             raise OllamaError(f"Ollama {path}: {error.code} {error.read().decode(errors='replace')}") from error
         except urllib.error.URLError as error:
             raise OllamaError(f"Ollama is not reachable at {self.settings.url}: {error.reason}") from error
+        except TimeoutError as error:
+            raise OllamaError(
+                f"Ollama {path} gave no answer within {self.timeout}s; raise OLLAMA_TIMEOUT_SECONDS on a slow host"
+            ) from error
 
     def check(self) -> None:
         """Fails early, with the fix, when the server is down or the model is not pulled."""
