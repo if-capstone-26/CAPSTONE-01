@@ -165,13 +165,15 @@ Buat GitHub Environment bernama `staging` di **Settings → Environments**. Simp
 | `STAGING_USER` | `deploy` |
 | `STAGING_SSH_KEY` | Private key khusus deployment |
 | `STAGING_KNOWN_HOSTS` | Baris host key yang sudah diverifikasi |
-| `INGEST_API_KEY` | Opsional. Key ingest staging (huruf, angka, `._~+/=-`). Jika diisi, deploy menuliskannya ke `/opt/capstone/.env` di VPS, dan workflow **Forecast staging** memakainya untuk `POST /api/ingest/forecasts`. Jika kosong, `.env` di VPS tidak diubah. |
+| `INGEST_API_KEY` | Opsional. Key ingest staging (huruf, angka, `._~+/=-`). Jika diisi, deploy menuliskannya ke `/opt/capstone/.env` di VPS, dan workflow **Forecast staging**, **Clustering staging**, serta **LLM staging** memakainya untuk mengirim hasilnya ke `/api/ingest/*`. Jika kosong, `.env` di VPS tidak diubah. |
 
 Workflow **Forecast staging** (`.github/workflows/forecast-staging.yml`) berjalan otomatis setelah setiap deploy staging yang berhasil, atau manual lewat **Actions → Forecast staging → Run workflow**. Ia menjalankan prediksi t+1 (Chronos-Bolt, ±1 GB RAM) di runner GitHub, bukan di VPS, lalu mengirim hasilnya ke staging. Laporan backtest muncul di ringkasan run dan sebagai artifact `forecast-report`.
 
 Workflow **Clustering staging** (`.github/workflows/clustering-staging.yml`) juga berjalan setelah setiap deploy dan mengirim hasil klaster anomali ke `POST /api/ingest/clusters`.
 
-Kedua workflow melewati run yang tidak perlu. Langkah pertama menghitung hash dari input job (blob git `ml/data`, model, script, requirements, dan input manual seperti `model` atau `as_of`), lalu membandingkannya dengan hash yang disimpan staging lewat `GET /api/ingest/fingerprints/<job>`. Kalau sama, staging sudah menampilkan hasil yang persis sama, jadi instalasi dan run dilewati dan ringkasan run menyebutkannya. Kalau berbeda, belum ada hash (misalnya database baru), atau staging tidak terjangkau, job tetap berjalan. Untuk memaksa run, centang **force** saat **Run workflow**.
+Workflow **LLM staging** (`.github/workflows/llm-staging.yml`) juga berjalan setelah setiap deploy. Ia menjalankan EWS lalu `run_llm.py` untuk UKO di `LLM_UKO_CODES`, dan mengirim satu run rekomendasi per UKO ke `POST /api/ingest/runs`, sehingga panel **Rekomendasi tindakan** menampilkan rekomendasi LLM, bukan run `rules-v1`. Ollama dan model `qwen2.5:7b-instruct` (±4,7 GB disk, ±6 GB RAM) berjalan di runner GitHub (RAM 16 GB), bukan di VPS: VPS staging hanya punya RAM 2 GB, yang sudah dipakai backend dan database. Model disimpan di cache GitHub Actions, jadi hanya diunduh pada run pertama. Tanpa GPU, satu run untuk 5 UKO bisa memakan puluhan menit. Ringkasan run menampilkan log per UKO serta jumlah run yang terkirim, ditolak (UKO tanpa user operasional aktif), dan yang memakai template karena jawaban model terus gagal validasi (`model_version` berakhiran `+template-…`). Hasil lengkapnya ada di artifact `llm-recommendations`. Run manual lewat **Actions → LLM staging → Run workflow** bisa memilih `provider` `template` (teks rule-based dengan kontrak yang sama, tanpa model) atau `model` lain, misalnya `qwen2.5:3b-instruct`.
+
+Ketiga workflow melewati run yang tidak perlu. Langkah pertama menghitung hash dari input job (blob git `ml/data`, model, script, requirements, dan input manual seperti `model` atau `as_of`), lalu membandingkannya dengan hash yang disimpan staging lewat `GET /api/ingest/fingerprints/<job>`. Kalau sama, staging sudah menampilkan hasil yang persis sama, jadi instalasi dan run dilewati dan ringkasan run menyebutkannya. Kalau berbeda, belum ada hash (misalnya database baru), atau staging tidak terjangkau, job tetap berjalan. Untuk memaksa run, centang **force** saat **Run workflow**.
 
 Ambil host key dari jaringan tepercaya, verifikasi fingerprint melalui konsol/provider VPS, lalu simpan baris `known_hosts` yang sudah diverifikasi. `ssh-keyscan -H <host>` dapat mengambil kandidat key, tetapi hasilnya harus diverifikasi sebelum disimpan. Workflow memakai `StrictHostKeyChecking=yes`; ia tidak mengambil key secara otomatis dan tidak mematikan pemeriksaan host.
 
@@ -181,6 +183,8 @@ Atur environment variables:
 | --- | --- |
 | `STAGING_DOMAIN` | Domain staging asli, tanpa skema |
 | `VITE_API_URL` | `/api` agar browser memakai proxy satu origin |
+| `LLM_UKO_CODES` | Opsional. Kode UKO untuk workflow **LLM staging**, dipisah koma. Default `1001,1005,1007,1027,1074`, yaitu UKO yang punya user operasional aktif; UKO lain ditolak backend. |
+| `OLLAMA_MODEL` | Opsional. Model Ollama untuk workflow **LLM staging**. Default `qwen2.5:7b-instruct`. |
 
 Frontend staging selalu dibangun dengan `VITE_USER_ID` kosong, sehingga aplikasi selalu membuka halaman login. Variable `VITE_USER_ID` di GitHub Environment tidak dipakai lagi dan boleh dihapus. Jangan menyimpan secret pada variabel `VITE_*`.
 

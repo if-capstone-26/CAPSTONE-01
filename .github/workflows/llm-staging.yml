@@ -1,0 +1,191 @@
+name: LLM staging
+
+# Writes the LLM summary and recommendations of each UKO in LLM_UKO_CODES and posts them as recommendation runs
+# to staging (POST /api/ingest/runs), so the UKO panel shows them instead of the rules-v1 run. Ollama and the model
+# run on this GitHub runner (16 GB RAM), not on the 2 GB VPS: qwen2.5:7b-instruct needs about 6 GB, which the VPS
+# cannot spare next to the backend and the database. Like the clustering and forecast jobs it follows each staging
+# deploy, because the deploy is what copies this commit's ml/data to the VPS.
+on:
+  workflow_run:
+    workflows: [Deploy staging]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      provider:
+        description: ollama = the LLM; template = rule-based text with the same contract, no model
+        type: choice
+        options: [ollama, template]
+        default: ollama
+      model:
+        description: Ollama model (empty = the OLLAMA_MODEL variable, else qwen2.5:7b-instruct)
+        type: string
+        default: ""
+      force:
+        description: Run even when staging already holds the result for these inputs
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-llm
+  cancel-in-progress: true
+
+jobs:
+  llm:
+    name: Generate LLM recommendations and post to staging
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: staging
+    env:
+      STAGING_DOMAIN: ${{ vars.STAGING_DOMAIN }}
+      PROVIDER: ${{ github.event.inputs.provider || 'ollama' }}
+      OLLAMA_IMAGE: ollama/ollama:0.34.0
+      OLLAMA_MODEL: ${{ github.event.inputs.model || vars.OLLAMA_MODEL || 'qwen2.5:7b-instruct' }}
+      OLLAMA_URL: http://127.0.0.1:11434
+      # CPU only: one answer of the 7B model can take several minutes on the runner.
+      OLLAMA_TIMEOUT_SECONDS: "1200"
+      OLLAMA_HOME: ${{ github.workspace }}/.ollama
+      # Only UKO with an active operational user; the backend rejects (and the job skips) the others.
+      LLM_UKO_CODES: ${{ vars.LLM_UKO_CODES || '1001,1005,1007,1027,1074' }}
+
+    steps:
+      - name: Check out the deployed commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+
+      # Hashes the inputs by their git blob ids and asks staging which hash it last stored for this job
+      # (GET /api/ingest/fingerprints/recommendations). Same hash: staging already shows exactly this result, so
+      # the rerun is skipped. Any other answer (other hash, 404, staging unreachable) runs the job.
+      - name: Check whether staging already holds these inputs
+        id: fingerprint
+        shell: bash
+        env:
+          INGEST_API_KEY: ${{ secrets.INGEST_API_KEY }}
+          FORCE: ${{ github.event.inputs.force || 'false' }}
+        run: |
+          set -euo pipefail
+          [[ -n "$INGEST_API_KEY" ]] || {
+            echo "Set the INGEST_API_KEY secret in the staging environment (same value as the VPS backend)." >&2
+            exit 1
+          }
+          [[ "$STAGING_DOMAIN" =~ ^[A-Za-z0-9.-]+$ && "$STAGING_DOMAIN" == *.* ]] || {
+            echo "Set the staging environment variable STAGING_DOMAIN to a real DNS name." >&2
+            exit 1
+          }
+          [[ "$OLLAMA_MODEL" =~ ^[A-Za-z0-9._:/-]+$ ]] || { echo "Invalid Ollama model name: $OLLAMA_MODEL" >&2; exit 1; }
+          [[ "$LLM_UKO_CODES" =~ ^[0-9]+([ ,]+[0-9]+)*$ ]] || {
+            echo "LLM_UKO_CODES must be UKO codes separated by commas, e.g. 1001,1005" >&2
+            exit 1
+          }
+          model=$([[ "$PROVIDER" == ollama ]] && echo "$OLLAMA_MODEL" || echo none)
+          hash=$({
+            echo "job=recommendations provider=$PROVIDER model=$model image=$OLLAMA_IMAGE uko=$LLM_UKO_CODES"
+            git ls-files -s -- ml/data ml/models ml/playbook ml/corpus/manifest.csv \
+              ml/scripts/run_ews.py ml/scripts/run_llm.py ml/scripts/ews ml/scripts/llm ml/scripts/clustering \
+              ml/requirements.txt ml/requirements-ews.txt ml/requirements-clustering.txt ml/requirements-llm.txt
+          } | sha256sum | cut -d' ' -f1)
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+          reply=$(curl --silent --max-time 20 --header "X-Api-Key: $INGEST_API_KEY" \
+            --write-out '\n%{http_code}' "https://${STAGING_DOMAIN}/api/ingest/fingerprints/recommendations" || true)
+          status=${reply##*$'\n'}
+          stored=$(jq -r '.inputHash // empty' <<<"${reply%$'\n'*}" 2>/dev/null || true)
+          if [[ "$FORCE" != true && "$status" == 200 && "$stored" == "$hash" ]]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "Staging already holds the LLM recommendations for inputs $hash; skipping the run." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            echo "Inputs $hash; staging answered $status with '${stored:-none}', so the job runs."
+          fi
+
+      - name: Cache the Ollama model
+        if: steps.fingerprint.outputs.skip != 'true' && env.PROVIDER == 'ollama'
+        uses: actions/cache@v4
+        with:
+          path: .ollama
+          key: ollama-${{ env.OLLAMA_MODEL }}-v1
+
+      - name: Start Ollama and pull the model
+        if: steps.fingerprint.outputs.skip != 'true' && env.PROVIDER == 'ollama'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$OLLAMA_HOME"
+          docker run --detach --name ollama --publish 127.0.0.1:11434:11434 \
+            --volume "$OLLAMA_HOME:/root/.ollama" "$OLLAMA_IMAGE"
+          for attempt in $(seq 1 30); do
+            docker exec ollama ollama list >/dev/null 2>&1 && break
+            [[ "$attempt" == 30 ]] && { docker logs ollama >&2; exit 1; }
+            sleep 2
+          done
+          # Skips the download when the cache already holds the model.
+          docker exec ollama ollama pull "$OLLAMA_MODEL"
+          docker exec ollama ollama list
+          # The cache step saves the folder after the job; the files were written by root in the container.
+          sudo chmod -R a+rX "$OLLAMA_HOME"
+
+      - name: Set up Python 3.12
+        if: steps.fingerprint.outputs.skip != 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            ml/requirements.txt
+            ml/requirements-ews.txt
+            ml/requirements-clustering.txt
+            ml/requirements-llm.txt
+
+      - name: Install dependencies
+        if: steps.fingerprint.outputs.skip != 'true'
+        run: pip install -r ml/requirements-llm.txt
+
+      - name: Generate and post to staging
+        if: steps.fingerprint.outputs.skip != 'true'
+        shell: bash
+        env:
+          INGEST_API_KEY: ${{ secrets.INGEST_API_KEY }}
+          INPUT_HASH: ${{ steps.fingerprint.outputs.hash }}
+        run: |
+          set -euo pipefail
+          python ml/scripts/run_ews.py \
+            --report "$RUNNER_TEMP/ews_evaluation.md" \
+            --output "$RUNNER_TEMP/ews_alerts.json"
+          # Per UKO: urgency, attempts, seconds and any template fallback; then the totals (UKO, fallbacks, runs
+          # posted and rejected). The summary is written even when the run fails, so the log shows why.
+          status=0
+          python ml/scripts/run_llm.py \
+            --provider "$PROVIDER" \
+            --ews-alerts "$RUNNER_TEMP/ews_alerts.json" \
+            --output "$RUNNER_TEMP/llm_summaries.json" \
+            --post "https://${STAGING_DOMAIN}/api/ingest/runs" \
+            --input-hash "$INPUT_HASH" 2>&1 | tee "$RUNNER_TEMP/llm.log" || status=$?
+          generator=$([[ "$PROVIDER" == ollama ]] && echo "ollama, $OLLAMA_MODEL" || echo template)
+          {
+            echo "### LLM recommendations ($generator)"
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/llm.log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+      - name: Upload the LLM output
+        if: always() && steps.fingerprint.outputs.skip != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: llm-recommendations
+          path: |
+            ${{ runner.temp }}/llm_summaries.json
+            ${{ runner.temp }}/llm.log
+          if-no-files-found: ignore
