@@ -25,6 +25,24 @@ describe.skipIf(!process.env.DATABASE_URL)(
         .post('/api/ingest/forecasts')
         .set('X-Api-Key', INGEST_KEY)
         .send(body);
+    const postRun = (inputHash?: string) =>
+      http()
+        .post('/api/ingest/runs')
+        .set('X-Api-Key', INGEST_KEY)
+        .send({
+          ukoCode: '1027',
+          periodStart: '2026-10-01',
+          periodEnd: '2026-10-31',
+          summaryText: 'Ringkasan LLM',
+          modelVersion: 'llm-fingerprint-test',
+          ...(inputHash ? { inputHash } : {}),
+          clusters: [
+            {
+              label: 'CoF tinggi',
+              recommendations: [{ title: 'Rekomendasi LLM', body: 'Detail' }],
+            },
+          ],
+        });
     const batch = (reset: boolean, inputHash?: string) => ({
       asOf: '2026-10-31',
       reset,
@@ -84,6 +102,25 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
     it('rejects a malformed hash', () =>
       postForecasts(batch(true, 'not-a-hash')).expect(400));
+
+    it('records the hash of the run that completes an LLM delivery and forgets it on a run without one', async () => {
+      await postRun().expect(201);
+      await fingerprint('recommendations').expect(404);
+
+      await postRun(HASH).expect(201);
+      const { body } = await fingerprint('recommendations').expect(200);
+      expect(body).toMatchObject({ job: 'recommendations', inputHash: HASH });
+
+      await postRun().expect(201);
+      await fingerprint('recommendations').expect(404);
+    });
+
+    it('rejects a run with a malformed hash and keeps the stored one', async () => {
+      await postRun(OTHER_HASH).expect(201);
+      await postRun('not-a-hash').expect(400);
+      const { body } = await fingerprint('recommendations').expect(200);
+      expect(body.inputHash).toBe(OTHER_HASH);
+    });
 
     it('keeps the hash of each job apart', async () => {
       await postForecasts(batch(true, OTHER_HASH)).expect(201);

@@ -13,6 +13,7 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
+import { INPUT_HASH } from '../../ingest-fingerprints/fingerprints.js';
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -91,6 +92,14 @@ export class IngestRunDto {
   @IsString()
   @MaxLength(64)
   modelVersion?: string;
+
+  /**
+   * Input hash of the ML job, sent only on the run that completes a delivery (the last UKO of a job run whose
+   * every run was accepted). Staging then skips an unchanged rerun; a run without it forgets the stored hash.
+   */
+  @IsOptional()
+  @Matches(INPUT_HASH, { message: 'inputHash must be a sha256 hex digest' })
+  inputHash?: string;
 
   @IsArray()
   @ArrayMinSize(1)

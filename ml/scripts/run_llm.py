@@ -15,7 +15,7 @@ from clustering.model import ClusterModel
 from llm.clients import PROVIDERS, OllamaError, make_client
 from llm.config import PROMPT_VERSION
 from llm.generate import generate
-from llm.ingest import IngestRejected, post_run, run_payload
+from llm.ingest import IngestRejected, completes_delivery, post_run, run_payload
 from llm.inputs import build_context, build_input, load_alerts
 from llm.metrics import load_llm_series
 
@@ -46,6 +46,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--no-fallback", action="store_true", help="fail instead of using the template")
     parser.add_argument("--output", type=Path, default=ML_ROOT / "reports" / "llm_summaries.json")
     parser.add_argument("--post", help="backend ingest URL, e.g. http://localhost:3000/api/ingest/runs")
+    parser.add_argument(
+        "--input-hash",
+        help="sha256 of the inputs, sent with the last run when every run was accepted, so CI can skip unchanged reruns",
+    )
     return parser.parse_args()
 
 
@@ -70,7 +74,7 @@ def main() -> int:
     model_version = f"{client.name}-{PROMPT_VERSION}" if args.provider == "ollama" else client.name
 
     results, posted, rejected = [], 0, 0
-    for office in offices:
+    for index, office in enumerate(offices):
         payload = build_input(ctx, office)
         started = time.perf_counter()
         try:
@@ -86,7 +90,8 @@ def main() -> int:
         if args.post:
             version = model_version if not result.fell_back else f"{model_version}+{result.generator}"
             try:
-                post_run(args.post, api_key, run_payload(payload, result.output, version))
+                input_hash = args.input_hash if completes_delivery(index, len(offices), rejected) else None
+                post_run(args.post, api_key, run_payload(payload, result.output, version, input_hash))
                 posted += 1
             except IngestRejected as error:
                 rejected += 1

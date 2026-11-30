@@ -103,13 +103,16 @@ METRIC_BY_EWS_CODE = {code: m for m in METRICS for code in m.ews_codes}
 class OllamaSettings:
     url: str
     model: str
+    timeout: int = OLLAMA_TIMEOUT_SECONDS  # seconds per request; a CPU-only host (CI runner) needs more
 
     @classmethod
     def from_env(cls) -> "OllamaSettings":
-        """OLLAMA_URL and OLLAMA_MODEL from the environment (see .env.example), with local defaults."""
+        """OLLAMA_URL, OLLAMA_MODEL and OLLAMA_TIMEOUT_SECONDS from the environment (see .env.example), with local
+        defaults."""
         return cls(
             url=os.environ.get("OLLAMA_URL") or DEFAULT_OLLAMA_URL,
             model=os.environ.get("OLLAMA_MODEL") or DEFAULT_OLLAMA_MODEL,
+            timeout=int(os.environ.get("OLLAMA_TIMEOUT_SECONDS") or OLLAMA_TIMEOUT_SECONDS),
         )
 
 

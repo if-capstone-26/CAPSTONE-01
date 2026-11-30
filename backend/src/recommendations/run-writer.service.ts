@@ -42,8 +42,14 @@ interface RankableCandidate {
 export class RunWriterService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Persists a run in one transaction: creates generated recommendations, ranks each cluster by display score, and marks it completed. */
-  async createRun(draft: RunDraft): Promise<bigint> {
+  /**
+   * Persists a run in one transaction: creates generated recommendations, ranks each cluster by display score, and marks it completed.
+   * `inTransaction` runs last inside the same transaction (the ingest uses it to update the job's fingerprint).
+   */
+  async createRun(
+    draft: RunDraft,
+    inTransaction?: (tx: Prisma.TransactionClient) => Promise<void>,
+  ): Promise<bigint> {
     return this.prisma.$transaction(async (tx) => {
       const run = await tx.summaryRun.create({
         data: {
@@ -102,6 +108,7 @@ export class RunWriterService {
         where: { id: run.id },
         data: { status: RunStatus.completed, completedAt: new Date() },
       });
+      await inTransaction?.(tx);
       return run.id;
     });
   }
