@@ -6,6 +6,7 @@ import { AppModule } from './../src/app.module.js';
 import { ScoreScope } from './../src/generated/prisma/client.js';
 import { PrismaService } from './../src/prisma/prisma.service.js';
 import { SCORE_WEIGHTS } from './../src/recommendations/recommendations.constants.js';
+import { assertLocalDatabase, RunCleanup } from './support/security.js';
 import { SEED_USERS } from './support/seed-users.js';
 
 const INGEST_KEY = 'test-ingest-key';
@@ -21,13 +22,14 @@ const round = (value: number) => Math.round(value * 10_000) / 10_000;
  *
  * Seed hierarchy: Budi (UKO 1005), Sari (1007) and Andi (1001) in MEDAN-1; Hendra (1027) in MEDAN-2, same REGION-1;
  * Maya (1074) in PALEMBANG-1, REGION-2. Each test run creates its own two recommendations, so their scores start
- * at 0 and the expected values are exact on any seeded database.
+ * at 0 and the expected values are exact on any seeded database; the suite removes what it created afterwards.
  */
 describe.skipIf(!process.env.DATABASE_URL)(
   'Recommendation alignment (e2e, requires a seeded database)',
   () => {
     let app: INestApplication;
     let prisma: PrismaService;
+    let cleanup: RunCleanup;
     const ids: Record<string, string> = {};
     const scope: Record<string, { areaId: bigint; regionId: bigint }> = {};
     const tag = `${Date.now()}`;
@@ -126,6 +128,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
     }
 
     beforeAll(async () => {
+      assertLocalDatabase();
       process.env.INGEST_API_KEY = INGEST_KEY;
       const moduleRef = await Test.createTestingModule({
         imports: [AppModule],
@@ -134,6 +137,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
       app.setGlobalPrefix('api');
       await app.init();
       prisma = app.get(PrismaService);
+      // The runs, picks and scores of this suite are removed afterwards: the seed users' LLM runs would otherwise
+      // become their current run, and the picks and scores would show up in the suites that run later.
+      cleanup = new RunCleanup(prisma);
+      await cleanup.begin();
 
       const users = await prisma.user.findMany({
         where: { email: { in: Object.values(SEED_USERS) } },
@@ -164,6 +171,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
     });
 
     afterAll(async () => {
+      await cleanup.cleanup();
       await app.close();
     });
 
