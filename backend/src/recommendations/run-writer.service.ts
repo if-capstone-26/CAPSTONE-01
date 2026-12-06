@@ -29,6 +29,7 @@ export interface RunDraft {
   summaryText: string | null;
   metrics?: Prisma.InputJsonValue;
   modelVersion: string | null;
+  inputSignature?: string | null;
   clusters: ClusterDraft[];
 }
 
@@ -61,6 +62,7 @@ export class RunWriterService {
           summaryText: draft.summaryText,
           metrics: draft.metrics,
           modelVersion: draft.modelVersion,
+          inputSignature: draft.inputSignature ?? null,
         },
       });
 

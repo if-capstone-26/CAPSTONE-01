@@ -137,6 +137,95 @@ describe('EwsService.forUko', () => {
   });
 });
 
+/** A one-UKO alert table that keeps what each daily ingest stores, for checks across consecutive runs. */
+function storedAlerts() {
+  let table: Record<string, unknown>[] = [];
+  const ewsAlert = {
+    deleteMany: vi.fn(() => {
+      table = [];
+    }),
+    createMany: vi.fn(({ data }: { data: Record<string, unknown>[] }) => {
+      table.push(...data);
+      return { count: data.length };
+    }),
+    findMany: vi.fn(() =>
+      table.filter(
+        (stored) =>
+          stored.isActive ||
+          (stored.metric === 'dpk' && stored.rule === 'band'),
+      ),
+    ),
+  };
+  const prisma = {
+    uko: { findMany: vi.fn().mockResolvedValue([{ id: 7n, code: '1001' }]) },
+    ewsAlert,
+    $transaction: (run: (client: { ewsAlert: typeof ewsAlert }) => unknown) =>
+      run({ ewsAlert }),
+  };
+  return new EwsService(prisma as unknown as PrismaService);
+}
+
+/** The DPK shock alert of 29 Oct, with any fields changed. */
+const shockAlert = (changes: Partial<IngestEwsAlertDto> = {}) =>
+  Object.assign(
+    new IngestEwsAlertDto(),
+    alert,
+    { severity: 'critical', isActive: true },
+    changes,
+  );
+
+describe('EwsService across daily runs', () => {
+  const shock = shockAlert();
+  const ingestDay = (
+    service: EwsService,
+    asOf: string,
+    alerts: IngestEwsDto['alerts'],
+  ) => service.ingest({ asOf, reset: true, alerts });
+
+  it('keeps the same alert id while an episode continues into the new day', async () => {
+    const service = storedAlerts();
+    await ingestDay(service, '2026-10-29', [shock]);
+    const first = await service.forUko('1001');
+
+    await ingestDay(service, '2026-10-30', [
+      shockAlert({ lastSeenOn: '2026-10-30' }),
+    ]);
+    const next = await service.forUko('1001');
+
+    expect(next.alerts.map((a) => a.id)).toEqual(first.alerts.map((a) => a.id));
+    expect([...next.anomalyDates]).toEqual(['2026-10-29', '2026-10-30']);
+  });
+
+  it('adds only the new alert when a volatile day starts another episode', async () => {
+    const service = storedAlerts();
+    await ingestDay(service, '2026-10-29', [shock]);
+    await ingestDay(service, '2026-10-30', [
+      shockAlert({ lastSeenOn: '2026-10-30' }),
+      shockAlert({
+        metric: 'npl',
+        rule: 'history',
+        severity: 'warning',
+        detectedOn: '2026-10-30',
+        lastSeenOn: '2026-10-30',
+      }),
+    ]);
+    const { alerts } = await service.forUko('1001');
+    expect(alerts.map((a) => a.id)).toEqual([
+      'dpk-band-2026-10-29',
+      'npl-history-2026-10-30',
+    ]);
+  });
+
+  it('drops an episode that ended yesterday from alerts but keeps its days on the chart', async () => {
+    const service = storedAlerts();
+    await ingestDay(service, '2026-10-29', [shock]);
+    await ingestDay(service, '2026-10-30', [shockAlert({ isActive: false })]);
+    const { alerts, anomalyDates } = await service.forUko('1001');
+    expect(alerts).toEqual([]);
+    expect([...anomalyDates]).toEqual(['2026-10-29']);
+  });
+});
+
 describe('toStatus', () => {
   type Severity = 'info' | 'warning' | 'critical';
   const make = (severity: Severity) => ({

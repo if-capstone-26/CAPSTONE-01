@@ -37,7 +37,8 @@ The API runs on `http://localhost:3000/api` by default.
 | POST   | `/api/recommendations/runs/:runId/selections` | UKO | Save picks once per run: `{ itemIds: string[], note? }` (max 3; `409` if already saved) |
 | GET    | `/api/selections` | user | Selection history in the caller's jurisdiction. Filters: `ukoCode`, `areaCode`, `userId`, `from`, `to` (`YYYY-MM-DD`, WIB), `page`, `pageSize` (≤ 100) |
 | GET    | `/api/selections/stats` | user | Total selections + top 10 recommendations, same filters |
-| POST   | `/api/ingest/runs` | `X-Api-Key` | Store a run produced by the ML service (see `dto/ingest-run.dto.ts`) |
+| POST   | `/api/ingest/runs` | `X-Api-Key` | Store a run produced by the ML service (see `dto/ingest-run.dto.ts`); an optional `inputSignature` (sha256) records the check results it was generated from |
+| GET    | `/api/ingest/runs/signatures` | `X-Api-Key` | `[{ukoCode, inputSignature, periodEnd}]` for every UKO with an active operational user: the run it is currently shown (newest completed non-rule run), nulls before the first. `ml/scripts/run_llm.py` skips UKO whose signature is unchanged in the same month |
 | GET    | `/api/anomaly-clusters` | area, regional | Latest anomaly clustering run over the caller's jurisdiction: UKO count per urgency, and per cluster the count by urgency, area and office type |
 | GET    | `/api/anomaly-clusters/:id` | area, regional | One cluster (label, urgency, anomaly metrics, centroid, median) and its members in the jurisdiction, most urgent first |
 | GET    | `/api/areas/:code/anomaly-clusters` | area, regional | One area's UKOs grouped by cluster (`403` outside jurisdiction, `404` unknown) |

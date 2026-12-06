@@ -272,6 +272,17 @@ Re-run it whenever `ml/data` or the committed model changes.
 recommendations (the #77 output contract), and with `--post` sends each as a recommendation run to
 `POST /api/ingest/runs` (addressed by `ukoCode`). **Every number is computed by code; the LLM only interprets.**
 
+With `--post`, the job does not regenerate a UKO whose checks are unchanged (`scripts/llm/signature.py`). Each run
+carries a signature of its cluster, active EWS alerts (metric, rule, severity), metric urgencies and model; the job
+reads the current signatures from `GET /api/ingest/runs/signatures` and calls the LLM only for UKO with no run yet,
+a changed signature, or a run from an earlier month (so the quoted numbers refresh at least monthly). UKO without
+an operational user are skipped, a template fallback stores no signature (it is retried next time), and an
+unreachable backend means every UKO runs. `--force` regenerates all. On the synthetic data, 100 of 128 UKO keep
+their run from 29 to 30 Oct 2026; over a week, 22–56% need a new one per day, mostly from band and 1σ history
+alerts starting or ending. `tests/test_continuity.py` checks a new day of data end to end: a normal day keeps
+every alert and raises none, a volatile day raises one critical alert for the office it hits and reruns only that
+UKO, and the alert ends after a calm day while keeping its detection date.
+
 ```bash
 pip install -r ml/requirements-llm.txt
 ollama pull qwen2.5:7b-instruct                                        # once; Ollama must be running
@@ -293,7 +304,9 @@ docker compose --profile llm run --rm llm                              # EWS -> 
 `OLLAMA_TIMEOUT_SECONDS` (default 300) bounds each model call; raise it on a CPU-only host. On staging the job
 runs on a GitHub runner after each deploy (`.github/workflows/llm-staging.yml`, see `docs/staging-deployment.md`):
 the 7B model needs about 6 GB RAM, more than the 2 GB VPS has. With `--input-hash` the last run of a delivery whose
-runs were all accepted carries the hash, so the workflow skips a rerun on unchanged inputs.
+runs were all accepted carries the hash, so the workflow skips a rerun on unchanged inputs. The two skips stack:
+the hash skips the whole job when nothing changed, the signatures skip single UKO when the data moved but their
+checks did not; UKO skipped that way keep a current run, so the hash goes on the last UKO actually generated.
 
 **Pipeline.**
 

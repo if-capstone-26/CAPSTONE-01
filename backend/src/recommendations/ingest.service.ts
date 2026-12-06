@@ -1,15 +1,27 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { ContentSource, Prisma, UserRole } from '../generated/prisma/client.js';
+import {
+  ContentSource,
+  Prisma,
+  RunStatus,
+  UserRole,
+} from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { recordFingerprint } from '../ingest-fingerprints/fingerprints.js';
-import { toId, toNumber } from '../common/serialize.js';
+import { toDateOnly, toId, toNumber } from '../common/serialize.js';
 import { IngestRunDto } from './dto/ingest-run.dto.js';
 import { toOperationalScope } from './operational-scope.js';
+import { RULES_MODEL_VERSION } from './recommendations.constants.js';
 import {
   CandidateDraft,
   RunDraft,
   RunWriterService,
 } from './run-writer.service.js';
+
+export interface RunSignature {
+  ukoCode: string;
+  inputSignature: string | null;
+  periodEnd: string | null;
+}
 
 @Injectable()
 export class IngestService {
@@ -39,6 +51,7 @@ export class IngestService {
       summaryText: dto.summaryText ?? null,
       metrics: dto.metrics as Prisma.InputJsonValue | undefined,
       modelVersion: dto.modelVersion ?? null,
+      inputSignature: dto.inputSignature ?? null,
       clusters: dto.clusters.map((cluster) => {
         const template = cluster.templateCode
           ? templates.get(cluster.templateCode)!
@@ -73,6 +86,50 @@ export class IngestService {
       recordFingerprint(tx, 'recommendations', dto.inputHash),
     );
     return { id: toId(runId) };
+  }
+
+  /**
+   * The current ML run of every UKO that can receive one (it has an active operational user): the run the UKO
+   * is shown, with its input signature, or nulls before its first run. The ML job skips UKO left out.
+   */
+  async currentSignatures(): Promise<RunSignature[]> {
+    const users = await this.prisma.user.findMany({
+      where: {
+        isActive: true,
+        role: UserRole.operational,
+        ukoId: { not: null },
+      },
+      orderBy: { id: 'asc' },
+      select: { id: true, uko: { select: { code: true } } },
+    });
+    const receivers = new Map<string, bigint>();
+    for (const user of users) {
+      if (user.uko && !receivers.has(user.uko.code)) {
+        receivers.set(user.uko.code, user.id);
+      }
+    }
+    const runs = await this.prisma.summaryRun.findMany({
+      where: {
+        userId: { in: [...receivers.values()] },
+        status: RunStatus.completed,
+        OR: [
+          { modelVersion: null },
+          { modelVersion: { not: RULES_MODEL_VERSION } },
+        ],
+      },
+      distinct: ['userId'],
+      orderBy: [{ userId: 'asc' }, { createdAt: 'desc' }, { id: 'desc' }],
+      select: { userId: true, inputSignature: true, periodEnd: true },
+    });
+    const byUser = new Map(runs.map((run) => [run.userId, run]));
+    return [...receivers].map(([ukoCode, userId]) => {
+      const run = byUser.get(userId);
+      return {
+        ukoCode,
+        inputSignature: run?.inputSignature ?? null,
+        periodEnd: run ? toDateOnly(run.periodEnd) : null,
+      };
+    });
   }
 
   /** The active operational user named by `userId`, or the one assigned to the UKO `ukoCode`. */

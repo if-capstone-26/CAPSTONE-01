@@ -23,10 +23,17 @@ def recommendation_body(rec: dict, output: dict) -> str:
     return "\n".join(lines)
 
 
-def run_payload(payload: dict, output: dict, model_version: str, input_hash: str | None = None) -> dict:
+def run_payload(
+    payload: dict,
+    output: dict,
+    model_version: str,
+    input_hash: str | None = None,
+    input_signature: str | None = None,
+) -> dict:
     """IngestRunDto addressed by UKO code. The run covers the month up to as_of; the full input and output are
     kept in `metrics` for audit. `input_hash` goes only on the run that completes a delivery (see
-    `completes_delivery`): the backend stores it so CI can skip an unchanged rerun."""
+    `completes_delivery`): the backend stores it so CI can skip an unchanged rerun. `input_signature` lets the next
+    run skip this UKO while its checks hold (see `signature.py`)."""
     as_of = pd.Timestamp(output["as_of"])
     body = {
         "ukoCode": output["uko_code"],
@@ -53,13 +60,16 @@ def run_payload(payload: dict, output: dict, model_version: str, input_hash: str
     }
     if input_hash:
         body["inputHash"] = input_hash
+    if input_signature:
+        body["inputSignature"] = input_signature
     return body
 
 
 def completes_delivery(index: int, total: int, rejected: int) -> bool:
-    """Whether the run of the `index`-th of `total` UKO completes the delivery: it is the last one and no earlier
-    run was rejected. Every other run is posted without the hash, which makes the backend forget the stored one,
-    so a run that stops halfway (or skips a UKO) is never taken for the result of these inputs."""
+    """Whether the run of the `index`-th of `total` UKO to generate completes the delivery: it is the last one and
+    no earlier run was rejected. Every other run is posted without the hash, which makes the backend forget the
+    stored one, so a run that stops halfway is never taken for the result of these inputs. UKO skipped because
+    their checks are unchanged keep a current run for these inputs, so they do not count."""
     return index == total - 1 and rejected == 0
 
 

@@ -93,6 +93,10 @@ export class IngestRunDto {
   @MaxLength(64)
   modelVersion?: string;
 
+  @IsOptional()
+  @Matches(INPUT_HASH, { message: 'inputSignature must be a sha256 hex' })
+  inputSignature?: string;
+
   /**
    * Input hash of the ML job, sent only on the run that completes a delivery (the last UKO of a job run whose
    * every run was accepted). Staging then skips an unchanged rerun; a run without it forgets the stored hash.
