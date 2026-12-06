@@ -1,5 +1,5 @@
 import ChangeText from "../../components/common/ChangeText";
-import { formatPercent, formatPercentFlexible, formatRupiah, formatSignedChange, getAchievement } from "../../utils/format";
+import { formatPercent, formatMonthYear, formatPercentFlexible, formatRupiah, formatSignedChange, getAchievement } from "../../utils/format";
 import { getStatus } from "../../utils/status";
 import { MOVE_TEXT, getChangeMove } from "../../utils/trend";
 import { achievementTone } from "../area/metricText";
@@ -12,13 +12,13 @@ function widthOf(value, scale) {
   return `${Math.min(100, Math.max(0, (value / scale) * 100))}%`;
 }
 
-export default function ComparisonRow({ entry, metric, scale, onSelect }) {
+export default function ComparisonRow({ entry, metric, scale, dataDate, onSelect }) {
   const item = entry.totals[metric.id];
   const content = (
     <span className="grid grid-cols-[200px_minmax(0,1fr)_280px] items-center gap-4">
       <span className="text-sm font-semibold text-bri-navy">{entry.name}</span>
       <Bars item={item} metric={metric} scale={scale} />
-      <ValueText item={item} metric={metric} />
+      <ValueText item={item} metric={metric} dataDate={dataDate} />
     </span>
   );
   if (!onSelect) return <div className="px-2 py-1">{content}</div>;
@@ -54,7 +54,7 @@ function Bars({ item, metric, scale }) {
   );
 }
 
-function ValueText({ item, metric }) {
+function ValueText({ item, metric, dataDate }) {
   if (!item || item.value == null) {
     return (
       <span className="text-sm">
@@ -78,7 +78,7 @@ function ValueText({ item, metric }) {
     );
   }
   if (metric.kind === "risk") return <RiskText item={item} />;
-  return <TargetText item={item} />;
+  return <TargetText item={item} dataDate={dataDate} />;
 }
 
 function riskPosition(item) {
@@ -101,7 +101,7 @@ function RiskText({ item }) {
   );
 }
 
-function TargetText({ item }) {
+function TargetText({ item, dataDate }) {
   const achievement = getAchievement(item.value, item.target);
   return (
     <span className="text-sm">
@@ -110,12 +110,17 @@ function TargetText({ item }) {
         <span className="block text-xs text-slate-500">Target belum tersedia</span>
       ) : (
         <span className="block text-xs text-slate-500">
-          <span className={achievementTone(achievement)}>{formatPercent(achievement)}</span> dari target {formatRupiah(item.target)}
+          <span className={achievementTone(achievement)}>{formatPercent(achievement)}</span> dari target {targetPeriod(dataDate)}{formatRupiah(item.target)}
         </span>
       )}
       <GrowthLine growth={item.growth} unit="percent" higherIsBetter />
     </span>
   );
+}
+
+/** "Desember 2026: " for the RKAP month of the data date, empty without one. */
+function targetPeriod(dataDate) {
+  return dataDate ? `${formatMonthYear(dataDate)}: ` : "";
 }
 
 /** Change per period under a row: percent for balances, percentage points for KOL2/NPL. */
@@ -145,7 +150,7 @@ export function ComparisonLegend({ metric, dataDate, showMarker }) {
         ]
       : [
           { label: metric.kind === "risk" ? `Nilai ${metric.label}` : "Realisasi", swatch: `h-2.5 w-3.5 ${BAR}` },
-          showMarker && { label: metric.kind === "risk" ? "Batas maks" : "Target RKAP", swatch: "h-3 w-0.5 bg-slate-800" },
+          showMarker && { label: metric.kind === "risk" ? "Batas maks" : `Target RKAP ${formatMonthYear(dataDate)}`.trim(), swatch: "h-3 w-0.5 bg-slate-800" },
         ].filter(Boolean);
   return (
     <ul className="flex flex-wrap items-center gap-5 text-xs text-slate-600">
