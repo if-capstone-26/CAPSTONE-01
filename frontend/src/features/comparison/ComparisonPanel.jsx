@@ -75,7 +75,7 @@ export default function ComparisonPanel({ entries, entityLabel, dataDate, onSele
             <ul className="space-y-3">
               {shown.map((entry) => (
                 <li key={entry.code}>
-                  <ComparisonRow entry={entry} metric={metric} scale={scale} onSelect={onSelect} />
+                  <ComparisonRow entry={entry} metric={metric} scale={scale} dataDate={dataDate} onSelect={onSelect} />
                 </li>
               ))}
             </ul>
