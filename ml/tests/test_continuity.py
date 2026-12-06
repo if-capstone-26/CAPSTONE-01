@@ -170,7 +170,8 @@ class SignatureTest(unittest.TestCase):
         output = {"as_of": "2026-10-31", "uko_code": "1001", "summary": "S", "overall_urgency": "warning",
                   "metrics": [{"key": "dpk", "insight": "I"}],
                   "recommendations": [{"title": "T", "related_metrics": ["dpk"], "priority": 1, "urgency": "warning"}]}
-        self.assertEqual(run_payload(payload, output, MODEL, "a" * 64)["inputSignature"], "a" * 64)
+        both = run_payload(payload, output, MODEL, input_hash="f" * 64, input_signature="a" * 64)
+        self.assertEqual((both["inputHash"], both["inputSignature"]), ("f" * 64, "a" * 64))
         self.assertNotIn("inputSignature", run_payload(payload, output, MODEL))
 
 

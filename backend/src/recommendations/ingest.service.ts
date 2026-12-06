@@ -6,11 +6,16 @@ import {
   UserRole,
 } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { recordFingerprint } from '../ingest-fingerprints/fingerprints.js';
 import { toDateOnly, toId, toNumber } from '../common/serialize.js';
 import { IngestRunDto } from './dto/ingest-run.dto.js';
 import { toOperationalScope } from './operational-scope.js';
 import { RULES_MODEL_VERSION } from './recommendations.constants.js';
-import { CandidateDraft, RunWriterService } from './run-writer.service.js';
+import {
+  CandidateDraft,
+  RunDraft,
+  RunWriterService,
+} from './run-writer.service.js';
 
 export interface RunSignature {
   ukoCode: string;
@@ -25,7 +30,11 @@ export class IngestService {
     private readonly writer: RunWriterService,
   ) {}
 
-  /** Stores a run produced by an external (ML) service, ranking its candidates with the same scoring as rule-based runs. */
+  /**
+   * Stores a run produced by an external (ML) service, ranking its candidates with the same scoring as rule-based runs.
+   * The run's `inputHash` becomes the `recommendations` fingerprint; a run without one forgets it, so a manual
+   * delivery is never mistaken for the result of those inputs.
+   */
   async ingestRun(dto: IngestRunDto): Promise<{ id: string }> {
     const user = await this.resolveUser(dto);
     if (dto.periodEnd < dto.periodStart) {
@@ -35,7 +44,7 @@ export class IngestService {
     const templates = await this.loadTemplates(dto);
     const recommendations = await this.loadRecommendations(dto);
 
-    const runId = await this.writer.createRun({
+    const draft: RunDraft = {
       user: toOperationalScope(user),
       periodStart: new Date(dto.periodStart),
       periodEnd: new Date(dto.periodEnd),
@@ -72,7 +81,10 @@ export class IngestService {
           ),
         };
       }),
-    });
+    };
+    const runId = await this.writer.createRun(draft, (tx) =>
+      recordFingerprint(tx, 'recommendations', dto.inputHash),
+    );
     return { id: toId(runId) };
   }
 

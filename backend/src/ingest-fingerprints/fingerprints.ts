@@ -1,6 +1,10 @@
 import { Prisma } from '../generated/prisma/client.js';
 
-export const FINGERPRINT_JOBS = ['clusters', 'forecasts'] as const;
+export const FINGERPRINT_JOBS = [
+  'clusters',
+  'forecasts',
+  'recommendations',
+] as const;
 export type FingerprintJob = (typeof FINGERPRINT_JOBS)[number];
 export const INPUT_HASH = /^[0-9a-f]{64}$/;
 

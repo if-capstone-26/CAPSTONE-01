@@ -19,11 +19,11 @@ except ImportError:
     raise unittest.SkipTest("LLM tests need ml/requirements-llm.txt")
 
 from clustering.model import ClusterModel  # noqa: E402
-from llm.clients import OllamaClient, TemplateClient, template_output  # noqa: E402
+from llm.clients import OllamaClient, OllamaError, TemplateClient, template_output  # noqa: E402
 from llm.config import METRIC_BY_KEY, OllamaSettings  # noqa: E402
 from llm.formatting import numbers_in, percent, points, relative, rupiah  # noqa: E402
 from llm.generate import generate  # noqa: E402
-from llm.ingest import run_payload  # noqa: E402
+from llm.ingest import completes_delivery, run_payload  # noqa: E402
 from llm.inputs import build_context, build_input, llm_view, trend  # noqa: E402
 from llm.metrics import load_llm_series  # noqa: E402
 from llm.schema import model_schema, normalise, read_answer, to_model, validate  # noqa: E402
@@ -206,6 +206,21 @@ class DatasetTest(unittest.TestCase):
         self.assertEqual([r["baseScore"] for r in recs], list(range(5, 5 - len(recs), -1)))
         self.assertTrue(all(r["title"] and r["body"] for r in recs))
         self.assertNotIn("userId", body)
+        self.assertNotIn("inputHash", body)
+        self.assertEqual(run_payload(self.payload, output, "template-p1", "f" * 64)["inputHash"], "f" * 64)
+
+    def test_only_the_last_run_of_a_clean_delivery_carries_the_hash(self):
+        self.assertEqual([completes_delivery(i, 3, 0) for i in range(3)], [False, False, True])
+        self.assertFalse(completes_delivery(2, 3, 1))  # an earlier UKO was rejected
+        self.assertTrue(completes_delivery(0, 1, 0))
+
+    def test_ollama_timeout_comes_from_the_environment_and_fails_cleanly(self):
+        with mock.patch.dict("os.environ", {"OLLAMA_TIMEOUT_SECONDS": "900"}):
+            client = OllamaClient(OllamaSettings.from_env())
+        self.assertEqual(client.timeout, 900)
+        with mock.patch("urllib.request.urlopen", side_effect=TimeoutError("timed out")):
+            with self.assertRaisesRegex(OllamaError, "OLLAMA_TIMEOUT_SECONDS"):
+                client.chat([], {}, {})
 
     def test_ollama_request_uses_the_schema_as_format(self):
         client = OllamaClient(OllamaSettings("http://ollama:11434", "qwen2.5:7b-instruct"))

@@ -165,8 +165,17 @@ function storedAlerts() {
   return new EwsService(prisma as unknown as PrismaService);
 }
 
+/** The DPK shock alert of 29 Oct, with any fields changed. */
+const shockAlert = (changes: Partial<IngestEwsAlertDto> = {}) =>
+  Object.assign(
+    new IngestEwsAlertDto(),
+    alert,
+    { severity: 'critical', isActive: true },
+    changes,
+  );
+
 describe('EwsService across daily runs', () => {
-  const shock = { ...alert, severity: 'critical', isActive: true };
+  const shock = shockAlert();
   const ingestDay = (
     service: EwsService,
     asOf: string,
@@ -179,7 +188,7 @@ describe('EwsService across daily runs', () => {
     const first = await service.forUko('1001');
 
     await ingestDay(service, '2026-10-30', [
-      { ...shock, lastSeenOn: '2026-10-30' },
+      shockAlert({ lastSeenOn: '2026-10-30' }),
     ]);
     const next = await service.forUko('1001');
 
@@ -191,15 +200,14 @@ describe('EwsService across daily runs', () => {
     const service = storedAlerts();
     await ingestDay(service, '2026-10-29', [shock]);
     await ingestDay(service, '2026-10-30', [
-      { ...shock, lastSeenOn: '2026-10-30' },
-      {
-        ...shock,
+      shockAlert({ lastSeenOn: '2026-10-30' }),
+      shockAlert({
         metric: 'npl',
         rule: 'history',
         severity: 'warning',
         detectedOn: '2026-10-30',
         lastSeenOn: '2026-10-30',
-      },
+      }),
     ]);
     const { alerts } = await service.forUko('1001');
     expect(alerts.map((a) => a.id)).toEqual([
@@ -211,7 +219,7 @@ describe('EwsService across daily runs', () => {
   it('drops an episode that ended yesterday from alerts but keeps its days on the chart', async () => {
     const service = storedAlerts();
     await ingestDay(service, '2026-10-29', [shock]);
-    await ingestDay(service, '2026-10-30', [{ ...shock, isActive: false }]);
+    await ingestDay(service, '2026-10-30', [shockAlert({ isActive: false })]);
     const { alerts, anomalyDates } = await service.forUko('1001');
     expect(alerts).toEqual([]);
     expect([...anomalyDates]).toEqual(['2026-10-29']);

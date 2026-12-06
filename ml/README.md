@@ -301,6 +301,12 @@ docker compose --profile llm run --rm llm                              # EWS -> 
 
 `OLLAMA_URL`, `OLLAMA_MODEL` and `LLM_UKO_CODES` come from `.env` (see `.env.example`); set
 `OLLAMA_URL=http://host.docker.internal:11434` to use an Ollama installed on the host instead.
+`OLLAMA_TIMEOUT_SECONDS` (default 300) bounds each model call; raise it on a CPU-only host. On staging the job
+runs on a GitHub runner after each deploy (`.github/workflows/llm-staging.yml`, see `docs/staging-deployment.md`):
+the 7B model needs about 6 GB RAM, more than the 2 GB VPS has. With `--input-hash` the last run of a delivery whose
+runs were all accepted carries the hash, so the workflow skips a rerun on unchanged inputs. The two skips stack:
+the hash skips the whole job when nothing changed, the signatures skip single UKO when the data moved but their
+checks did not; UKO skipped that way keep a current run, so the hash goes on the last UKO actually generated.
 
 **Pipeline.**
 

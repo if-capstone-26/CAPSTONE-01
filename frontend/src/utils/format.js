@@ -99,6 +99,11 @@ export function formatMonthName(date) {
   return MONTH_LONG[Number(date.slice(5, 7)) - 1];
 }
 
+/** "Desember 2026" from a YYYY-MM or YYYY-MM-DD date; empty when there is no date. */
+export function formatMonthYear(date) {
+  return date ? `${formatMonthName(date)} ${date.slice(0, 4)}` : "";
+}
+
 export function formatDateRange(start, end) {
   const [startYear, startMonth, startDay] = start.split("-");
   const [endYear, endMonth] = end.split("-");

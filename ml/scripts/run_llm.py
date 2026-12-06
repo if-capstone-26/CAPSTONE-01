@@ -16,7 +16,7 @@ from clustering.model import ClusterModel
 from llm.clients import PROVIDERS, OllamaError, make_client
 from llm.config import PROMPT_VERSION
 from llm.generate import generate
-from llm.ingest import IngestRejected, post_run, run_payload
+from llm.ingest import IngestRejected, completes_delivery, post_run, run_payload
 from llm.inputs import build_context, build_input, load_alerts
 from llm.metrics import load_llm_series
 from llm.signature import fetch_signatures, rerun_reason, signatures_url, uko_signature
@@ -49,6 +49,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output", type=Path, default=ML_ROOT / "reports" / "llm_summaries.json")
     parser.add_argument("--post", help="backend ingest URL, e.g. http://localhost:3000/api/ingest/runs")
     parser.add_argument(
+        "--input-hash",
+        help="sha256 of the inputs, sent with the last run when every run was accepted, so CI can skip unchanged reruns",
+    )
+    parser.add_argument(
         "--force",
         action="store_true",
         help="generate every UKO, even those whose checks are unchanged since their current run",
@@ -79,6 +83,22 @@ def skip_reason(previous: dict[str, dict] | None, office: int, signature: str, a
     return None
 
 
+def plan_runs(ctx, offices: list[int], previous: dict[str, dict] | None, model_version: str, force: bool):
+    """Splits the UKO into those to generate, as (office, input, signature, reason), and those skipped."""
+    todo, skipped = [], []
+    for office in offices:
+        payload = build_input(ctx, office)
+        signature = uko_signature(payload, model_version)
+        skip = None if force else skip_reason(previous, office, signature, payload["as_of"])
+        if skip:
+            print(f"{office}: skipped, {skip}")
+            skipped.append(office)
+            continue
+        reason = "forced" if force else rerun_reason((previous or {}).get(str(office)), signature, payload["as_of"])
+        todo.append((office, payload, signature, reason))
+    return todo, skipped
+
+
 def main() -> int:
     """Builds every input, generates, writes the results and delivers them."""
     args = parse_args()
@@ -100,16 +120,10 @@ def main() -> int:
     model_version = f"{client.name}-{PROMPT_VERSION}" if args.provider == "ollama" else client.name
     previous = previous_runs(args, api_key)
 
-    results, skipped, posted, rejected = [], [], 0, 0
-    for office in offices:
-        payload = build_input(ctx, office)
-        signature = uko_signature(payload, model_version)
-        skip = skip_reason(previous, office, signature, payload["as_of"])
-        if skip:
-            skipped.append(office)
-            print(f"{office}: skipped, {skip}")
-            continue
-        reason = "forced" if args.force else rerun_reason((previous or {}).get(str(office)), signature, payload["as_of"])
+    todo, skipped = plan_runs(ctx, offices, previous, model_version, args.force)
+
+    results, posted, rejected = [], 0, 0
+    for index, (office, payload, signature, reason) in enumerate(todo):
         started = time.perf_counter()
         try:
             result = generate(payload, client, fallback=not args.no_fallback)
@@ -125,7 +139,9 @@ def main() -> int:
             version = model_version if not result.fell_back else f"{model_version}+{result.generator}"
             kept = None if result.fell_back else signature
             try:
-                post_run(args.post, api_key, run_payload(payload, result.output, version, kept))
+                input_hash = args.input_hash if completes_delivery(index, len(todo), rejected) else None
+                body = run_payload(payload, result.output, version, input_hash=input_hash, input_signature=kept)
+                post_run(args.post, api_key, body)
                 posted += 1
             except IngestRejected as error:
                 rejected += 1
