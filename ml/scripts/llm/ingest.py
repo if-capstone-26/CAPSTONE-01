@@ -23,11 +23,11 @@ def recommendation_body(rec: dict, output: dict) -> str:
     return "\n".join(lines)
 
 
-def run_payload(payload: dict, output: dict, model_version: str) -> dict:
+def run_payload(payload: dict, output: dict, model_version: str, input_signature: str | None = None) -> dict:
     """IngestRunDto addressed by UKO code. The run covers the month up to as_of; the full input and output are
-    kept in `metrics` for audit."""
+    kept in `metrics` for audit, and `input_signature` lets the next run skip this UKO while its checks hold."""
     as_of = pd.Timestamp(output["as_of"])
-    return {
+    body = {
         "ukoCode": output["uko_code"],
         "periodStart": str(as_of.replace(day=1).date()),
         "periodEnd": str(as_of.date()),
@@ -50,6 +50,9 @@ def run_payload(payload: dict, output: dict, model_version: str) -> dict:
             }
         ],
     }
+    if input_signature:
+        body["inputSignature"] = input_signature
+    return body
 
 
 class IngestRejected(RuntimeError):

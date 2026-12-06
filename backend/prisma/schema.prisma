@@ -279,18 +279,19 @@ model MetricValue {
 }
 
 model SummaryRun {
-  id           BigInt    @id @default(autoincrement())
-  userId       BigInt    @map("user_id")
-  areaId       BigInt    @map("area_id")
-  regionId     BigInt    @map("region_id")
-  periodStart  DateTime  @map("period_start") @db.Date
-  periodEnd    DateTime  @map("period_end") @db.Date
-  status       RunStatus @default(pending)
-  summaryText  String?   @map("summary_text")
-  metrics      Json?
-  modelVersion String?   @map("model_version") @db.VarChar(64)
-  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  completedAt  DateTime? @map("completed_at") @db.Timestamptz(6)
+  id             BigInt    @id @default(autoincrement())
+  userId         BigInt    @map("user_id")
+  areaId         BigInt    @map("area_id")
+  regionId       BigInt    @map("region_id")
+  periodStart    DateTime  @map("period_start") @db.Date
+  periodEnd      DateTime  @map("period_end") @db.Date
+  status         RunStatus @default(pending)
+  summaryText    String?   @map("summary_text")
+  metrics        Json?
+  modelVersion   String?   @map("model_version") @db.VarChar(64)
+  inputSignature String?   @map("input_signature") @db.VarChar(64)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  completedAt    DateTime? @map("completed_at") @db.Timestamptz(6)
 
   user                     User                      @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   area                     Area                      @relation(fields: [areaId, regionId], references: [id, regionId], onDelete: NoAction, onUpdate: NoAction, map: "fk_summary_runs_area")

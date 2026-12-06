@@ -272,6 +272,17 @@ Re-run it whenever `ml/data` or the committed model changes.
 recommendations (the #77 output contract), and with `--post` sends each as a recommendation run to
 `POST /api/ingest/runs` (addressed by `ukoCode`). **Every number is computed by code; the LLM only interprets.**
 
+With `--post`, the job does not regenerate a UKO whose checks are unchanged (`scripts/llm/signature.py`). Each run
+carries a signature of its cluster, active EWS alerts (metric, rule, severity), metric urgencies and model; the job
+reads the current signatures from `GET /api/ingest/runs/signatures` and calls the LLM only for UKO with no run yet,
+a changed signature, or a run from an earlier month (so the quoted numbers refresh at least monthly). UKO without
+an operational user are skipped, a template fallback stores no signature (it is retried next time), and an
+unreachable backend means every UKO runs. `--force` regenerates all. On the synthetic data, 100 of 128 UKO keep
+their run from 29 to 30 Oct 2026; over a week, 22–56% need a new one per day, mostly from band and 1σ history
+alerts starting or ending. `tests/test_continuity.py` checks a new day of data end to end: a normal day keeps
+every alert and raises none, a volatile day raises one critical alert for the office it hits and reruns only that
+UKO, and the alert ends after a calm day while keeping its detection date.
+
 ```bash
 pip install -r ml/requirements-llm.txt
 ollama pull qwen2.5:7b-instruct                                        # once; Ollama must be running

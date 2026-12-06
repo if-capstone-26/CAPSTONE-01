@@ -1,4 +1,4 @@
-import { Body, Controller, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
 import { ApiKeyGuard } from '../auth/api-key.guard.js';
 import { IngestRunDto } from './dto/ingest-run.dto.js';
 import { IngestService } from './ingest.service.js';
@@ -12,5 +12,11 @@ export class IngestController {
   @Post('runs')
   ingestRun(@Body() dto: IngestRunDto) {
     return this.ingest.ingestRun(dto);
+  }
+
+  /** Tells the ML job each UKO's current run signature, so it regenerates only UKO whose checks changed. */
+  @Get('runs/signatures')
+  signatures() {
+    return this.ingest.currentSignatures();
   }
 }

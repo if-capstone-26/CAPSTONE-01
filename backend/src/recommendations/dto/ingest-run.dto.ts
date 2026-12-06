@@ -14,6 +14,8 @@ import {
   ValidateNested,
 } from 'class-validator';
 
+import { INPUT_HASH } from '../../ingest-fingerprints/fingerprints.js';
+
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
 export class IngestRecommendationDto {
@@ -91,6 +93,10 @@ export class IngestRunDto {
   @IsString()
   @MaxLength(64)
   modelVersion?: string;
+
+  @IsOptional()
+  @Matches(INPUT_HASH, { message: 'inputSignature must be a sha256 hex' })
+  inputSignature?: string;
 
   @IsArray()
   @ArrayMinSize(1)

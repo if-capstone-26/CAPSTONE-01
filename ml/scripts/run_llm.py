@@ -1,5 +1,6 @@
 """Writes an LLM summary, per-metric insights and recommendations for each UKO, and optionally posts them as
-recommendation runs to the backend (POST /api/ingest/runs)."""
+recommendation runs to the backend (POST /api/ingest/runs). With --post, a UKO whose cluster, active EWS alerts
+and metric urgencies are unchanged since its current run in the same month is skipped (see llm/signature.py)."""
 
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ from llm.generate import generate
 from llm.ingest import IngestRejected, post_run, run_payload
 from llm.inputs import build_context, build_input, load_alerts
 from llm.metrics import load_llm_series
+from llm.signature import fetch_signatures, rerun_reason, signatures_url, uko_signature
 
 ML_ROOT = Path(__file__).resolve().parents[1]
 
@@ -46,7 +48,35 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--no-fallback", action="store_true", help="fail instead of using the template")
     parser.add_argument("--output", type=Path, default=ML_ROOT / "reports" / "llm_summaries.json")
     parser.add_argument("--post", help="backend ingest URL, e.g. http://localhost:3000/api/ingest/runs")
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="generate every UKO, even those whose checks are unchanged since their current run",
+    )
     return parser.parse_args()
+
+
+def previous_runs(args: argparse.Namespace, api_key: str) -> dict[str, dict] | None:
+    """Current run of each UKO that can receive one; None (so every UKO runs) without --post, with --force, or
+    when the backend cannot be read."""
+    if not args.post or args.force:
+        return None
+    url = signatures_url(args.post)
+    previous = fetch_signatures(url, api_key)
+    if previous is None:
+        print(f"Could not read {url}; generating every UKO", file=sys.stderr)
+    return previous
+
+
+def skip_reason(previous: dict[str, dict] | None, office: int, signature: str, as_of: str) -> str | None:
+    """Why this UKO is not generated, or None when it needs a new run."""
+    if previous is None:
+        return None
+    if str(office) not in previous:
+        return "no active operational user to receive it"
+    if rerun_reason(previous[str(office)], signature, as_of) is None:
+        return "checks unchanged since the current run"
+    return None
 
 
 def main() -> int:
@@ -68,10 +98,18 @@ def main() -> int:
     ctx = build_context(profile, series, model, as_of, load_alerts(args.ews_alerts))
     offices = [o for o in profile.index if not args.uko or o in set(args.uko)][: args.limit]
     model_version = f"{client.name}-{PROMPT_VERSION}" if args.provider == "ollama" else client.name
+    previous = previous_runs(args, api_key)
 
-    results, posted, rejected = [], 0, 0
+    results, skipped, posted, rejected = [], [], 0, 0
     for office in offices:
         payload = build_input(ctx, office)
+        signature = uko_signature(payload, model_version)
+        skip = skip_reason(previous, office, signature, payload["as_of"])
+        if skip:
+            skipped.append(office)
+            print(f"{office}: skipped, {skip}")
+            continue
+        reason = "forced" if args.force else rerun_reason((previous or {}).get(str(office)), signature, payload["as_of"])
         started = time.perf_counter()
         try:
             result = generate(payload, client, fallback=not args.no_fallback)
@@ -80,13 +118,14 @@ def main() -> int:
             return 1
         note = " (template fallback)" if result.fell_back else ""
         print(f"{office}: {result.output['overall_urgency']} in {result.attempts} attempt(s), "
-              f"{time.perf_counter() - started:.1f}s{note}")
+              f"{time.perf_counter() - started:.1f}s{note} [{reason}]")
         results.append({"generator": result.generator, "attempts": result.attempts, "rejected": result.errors,
-                        "input": payload, "output": result.output})
+                        "reason": reason, "signature": signature, "input": payload, "output": result.output})
         if args.post:
             version = model_version if not result.fell_back else f"{model_version}+{result.generator}"
+            kept = None if result.fell_back else signature
             try:
-                post_run(args.post, api_key, run_payload(payload, result.output, version))
+                post_run(args.post, api_key, run_payload(payload, result.output, version, kept))
                 posted += 1
             except IngestRejected as error:
                 rejected += 1
@@ -96,7 +135,7 @@ def main() -> int:
     args.output.write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
     fallbacks = sum(1 for r in results if r["generator"] != client.name)
     print(f"LLM {as_of.date()}: {len(results)} UKO with {client.name}, {fallbacks} template fallback(s), "
-          f"written to {args.output}")
+          f"{len(skipped)} skipped, written to {args.output}")
     if args.post:
         print(f"Posted {posted} run(s) to {args.post}, {rejected} rejected (UKO without an operational user)")
     return 0
