@@ -68,8 +68,11 @@ jobs:
           served="$(jq -r '.dataAsOf // empty' <<<"$data" 2>/dev/null || true)"
           if [[ -n "$served" && "$served" == "$expected" ]]; then
             report "Data: staging serves $served, the latest date in main's ml/data ($(jq -r .ukoCount <<<"$data") UKO)"
+          elif [[ -n "$served" && "$served" > "$expected" ]]; then
+            # Newer CSVs replaced directly on the VPS (data-watch.sh); the next deploy puts main's CSVs back.
+            report "Data: staging serves $served from CSVs replaced on the server; main's ml/data goes to $expected"
           else
-            problems+=("staging serves data up to '${served:-none}', main's ml/data goes to $expected (check the last Deploy staging run)")
+            problems+=("staging serves data up to '${served:-none}', main's ml/data goes to $expected (check the last Deploy staging run: its CSVs may have been refused)")
           fi
 
           end="$(echo | openssl s_client -connect "${STAGING_DOMAIN}:443" -servername "$STAGING_DOMAIN" 2>/dev/null |

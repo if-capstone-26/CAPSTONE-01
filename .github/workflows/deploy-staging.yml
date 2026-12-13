@@ -328,6 +328,32 @@ jobs:
             echo "Backup before deploy: $(find backups -maxdepth 1 -name 'capstone-db-*.sql.gz' | sort | tail -n 1)"
           fi
 
+          # This commit's CSVs are in ml/data. Containers read ml-live/data, the last data that worked: the new
+          # CSVs only replace it once they pass the format checks (data-watch.sh). Refused CSVs leave the data in
+          # use as it is; the release still goes out, and the run fails at the end so the team sees it.
+          previous_version="$(grep -m 1 '^version=' ml-data.state 2>/dev/null | cut -d= -f2- || true)"
+          if ./data-watch.sh stage; then
+            ./data-watch.sh promote
+            data_status=new
+          else
+            data_status=refused
+            if [[ ! -d ml-live/data ]]; then
+              echo "::error title=CSVs refused::No data in use yet and this commit's CSVs failed the checks above." >&2
+              exit 1
+            fi
+            ML_DATA_VERSION="${previous_version:-unknown}"
+            EXPECTED_DATA_DATE="$(./data-watch.sh latest)"
+            echo "::error title=CSVs refused::This commit's CSVs failed the checks above; staging keeps serving the last good data (up to ${EXPECTED_DATA_DATE})."
+          fi
+
+          # After a failed start on new CSVs: put the last good data back and recreate migrate and the backend.
+          restore_last_good_data() {
+            [[ "$data_status" == new && "$ML_DATA_VERSION" != "$previous_version" ]] || return 0
+            echo "Putting the last good data back in use." >&2
+            ./data-watch.sh rollback || return 0
+            ML_DATA_VERSION="${previous_version:-unknown}" docker compose up -d migrate backend || true
+          }
+
           # LRU image cache. Every deploy pulls new sha-<commit> images, and the old ones kept their tag, so the
           # former dangling-only prune never removed them and the disk filled up ("no space left on device").
           # Docker does not record when an image was last used, so release-history lists the deployed tags,
@@ -395,6 +421,7 @@ jobs:
             echo "Staging health check timed out; recent service logs follow." >&2
             docker compose logs --tail=100 >&2 || true
             docker compose ps
+            restore_last_good_data
             exit 1
           fi
 
@@ -412,18 +439,18 @@ jobs:
             exit 1
           fi
 
-          # The backend must serve the CSVs of this commit: proof that a data update reached the dashboard.
-          data="$(curl --fail --silent --show-error --max-time 60 "https://${STAGING_DOMAIN}/api/health/data")"
+          # The backend must serve the data in use: proof that a data update reached the dashboard.
+          data="$(curl --fail --silent --show-error --max-time 60 "https://${STAGING_DOMAIN}/api/health/data" || true)"
           echo "Data served: $data"
-          if [[ "$data" != *"\"dataAsOf\":\"${EXPECTED_DATA_DATE}\""* ]]; then
-            echo "The backend serves other data than this commit's ml/data (latest ${EXPECTED_DATA_DATE})." >&2
+          if [[ "$data" != *'"status":"ok"'* || "$data" != *"\"dataAsOf\":\"${EXPECTED_DATA_DATE}\""* ]]; then
+            echo "The backend does not serve the expected ml/data (latest ${EXPECTED_DATA_DATE})." >&2
+            restore_last_good_data
             exit 1
           fi
-          # The data now applied, so data-watch.sh only acts on CSVs replaced on the server after this deploy.
-          data_sha="$(cd ml/data && find . -type f -name '*.csv' -print0 | sort -z | xargs -0 -r sha256sum |
-            sha256sum | cut -d' ' -f1)"
-          printf 'sha=%s\nversion=%s\nsource=deploy\napplied=%s\n' "$data_sha" "$ML_DATA_VERSION" \
-            "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > ml-data.state
+          # data-watch.sh only acts on CSVs replaced on the server after this deploy.
+          if [[ "$data_status" == new ]]; then
+            ./data-watch.sh record deploy "$ML_DATA_VERSION"
+          fi
           rm -f deploy-in-progress
           docker compose ps
 
@@ -434,4 +461,8 @@ jobs:
           evict_releases "${recent[@]}"
           echo "Releases kept on the VPS: ${recent[*]}"
           df -h "${image_dirs[@]}"
+          if [[ "$data_status" == refused ]]; then
+            echo "The release is deployed, but this commit's CSVs were refused (see above). Fix them in ml/data." >&2
+            exit 1
+          fi
           REMOTE
