@@ -1,13 +1,16 @@
 name: Clustering staging
 
 # Assigns every UKO to a cluster of the committed model (ml/models/anomaly_clustering.json) on a GitHub
-# runner, then posts the run to staging. It follows each staging deploy, because the deploy is what copies
-# this commit's ml/data to the VPS, so the cluster position date matches the dashboard data.
+# runner, then posts the run to staging. It follows each staging deploy and each data change on the VPS, and
+# works on the data staging serves, so the cluster position date matches the dashboard data.
 on:
   workflow_run:
     workflows: [Deploy staging]
     types: [completed]
     branches: [main]
+  # CSVs replaced directly on the VPS: data-watch.sh asks for a rerun once the dashboard serves them.
+  repository_dispatch:
+    types: [staging-data-changed]
   workflow_dispatch:
     inputs:
       as_of:
@@ -31,6 +34,7 @@ jobs:
     name: Assign clusters and post to staging
     if: >-
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      github.event_name == 'repository_dispatch' ||
       (github.event_name == 'workflow_run' &&
        github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.head_branch == 'main' &&
@@ -49,6 +53,17 @@ jobs:
           ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
 
+      # The ML jobs work on the data the dashboard serves (the last CSVs that passed the checks on the VPS),
+      # not on the checked-out ml/data: that may have been refused, or replaced on the server since.
+      - name: Use the staging data in use
+        id: live-data
+        uses: ./.github/actions/staging-live-data
+        with:
+          host: ${{ secrets.STAGING_HOST }}
+          user: ${{ secrets.STAGING_USER }}
+          ssh-key: ${{ secrets.STAGING_SSH_KEY }}
+          known-hosts: ${{ secrets.STAGING_KNOWN_HOSTS }}
+
       # Hashes the inputs by their git blob ids and asks staging which hash it last stored for this job
       # (GET /api/ingest/fingerprints/clusters). Same hash: staging already shows exactly this result, so the
       # rerun is skipped. Any other answer (other hash, 404, staging unreachable) runs the job.
@@ -58,6 +73,7 @@ jobs:
         env:
           INGEST_API_KEY: ${{ secrets.INGEST_API_KEY }}
           FORCE: ${{ github.event.inputs.force || 'false' }}
+          DATA_SHA: ${{ steps.live-data.outputs.sha }}
         run: |
           set -euo pipefail
           [[ -n "$INGEST_API_KEY" ]] || {
@@ -68,7 +84,7 @@ jobs:
             echo "Set the staging environment variable STAGING_DOMAIN to a real DNS name." >&2
             exit 1
           }
-          hash=$({ echo "job=clusters as_of=$AS_OF"; git ls-files -s -- ml/data ml/models/anomaly_clustering.json ml/scripts/post_clustering.py ml/scripts/clustering ml/requirements.txt ml/requirements-clustering.txt; } | sha256sum | cut -d' ' -f1)
+          hash=$({ echo "job=clusters as_of=$AS_OF data=$DATA_SHA"; git ls-files -s -- ml/models/anomaly_clustering.json ml/scripts/post_clustering.py ml/scripts/clustering ml/requirements.txt ml/requirements-clustering.txt; } | sha256sum | cut -d' ' -f1)
           echo "hash=$hash" >> "$GITHUB_OUTPUT"
           reply=$(curl --silent --max-time 20 --header "X-Api-Key: $INGEST_API_KEY" \
             --write-out '\n%{http_code}' "https://${STAGING_DOMAIN}/api/ingest/fingerprints/clusters" || true)
