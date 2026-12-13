@@ -14,6 +14,12 @@ x-database-url: &database-url
 # running containers without recreating them.
 x-ml-data-volume: &ml-data-volume ./ml:/ml:ro
 
+# Git tree id of the deployed ml/data, set by the deploy workflow. The backend caches the CSVs in memory and the
+# seed imports them, so a new value makes Compose recreate both (migrate reseeds, backend rereads) even when the
+# images themselves did not change.
+x-ml-data-version: &ml-data-version
+  ML_DATA_VERSION: ${ML_DATA_VERSION:-unknown}
+
 services:
   db:
     image: postgres:17-alpine
@@ -39,7 +45,7 @@ services:
     # keeps the demo accounts' password hashes in sync with SEED_PASSWORD for the login page.
     command: ["sh", "-c", "npx prisma migrate deploy && npx prisma db seed"]
     environment:
-      <<: *database-url
+      <<: [*database-url, *ml-data-version]
       ML_DATA_DIR: /ml/data
       # Empty falls back to the seed's documented demo password.
       SEED_PASSWORD: ${SEED_PASSWORD:-}
@@ -56,7 +62,7 @@ services:
     expose:
       - "3000"
     environment:
-      <<: *database-url
+      <<: [*database-url, *ml-data-version]
       PORT: "3000"
       CORS_ORIGIN: https://${STAGING_DOMAIN:?Set STAGING_DOMAIN in /opt/capstone/.env}
       INGEST_API_KEY: ${INGEST_API_KEY:-}
