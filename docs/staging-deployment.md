@@ -22,7 +22,7 @@ Pipeline ML di luar VPS ── HTTPS + X-Api-Key ──> /api/ingest/runs
 
 Database, backend, dan frontend tidak menerbitkan port ke host. Hanya proxy yang membuka port TCP 80 dan 443. Volume bernama menyimpan database serta sertifikat Caddy. Service `migrate` berjalan satu kali di setiap deploy sebelum backend dimulai. Service ini menjalankan `prisma migrate deploy` lalu `prisma db seed`.
 
-Seed dan backend membaca CSV dari `ml/data` (daftar UKO serta data DPK, loan, CKPN, dan rasio). Image backend hanya dibangun dari folder `backend/`, jadi setiap deploy menyalin `ml/data` ke `/opt/capstone/ml/data` di VPS. Compose me-mount `/opt/capstone/ml` read-only ke `migrate` dan `backend` dengan `ML_DATA_DIR=/ml/data`. Perubahan CSV di `main` ikut tersalin pada deploy berikutnya; daftar UKO baru ikut ter-seed pada deploy yang sama. Cara memperbarui data dijelaskan di bagian [Memperbarui data CSV](#memperbarui-data-csv).
+Seed dan backend membaca CSV dari `ml/data` (daftar UKO serta data DPK, loan, CKPN, dan rasio). Image backend hanya dibangun dari folder `backend/`, jadi setiap deploy menyalin `ml/data` ke `/opt/capstone/ml/data` di VPS. Compose me-mount `/opt/capstone/ml-live` (data terakhir yang lolos pemeriksaan) read-only ke `migrate` dan `backend` dengan `ML_DATA_DIR=/ml/data`. Perubahan CSV di `main` ikut tersalin pada deploy berikutnya; daftar UKO baru ikut ter-seed pada deploy yang sama. Cara memperbarui data dijelaskan di bagian [Memperbarui data CSV](#memperbarui-data-csv).
 
 ## Prasyarat
 
@@ -171,6 +171,10 @@ Workflow **Forecast staging** (`.github/workflows/forecast-staging.yml`) berjala
 
 Workflow **Clustering staging** (`.github/workflows/clustering-staging.yml`) juga berjalan setelah setiap deploy dan mengirim hasil klaster anomali ke `POST /api/ingest/clusters`.
 
+Workflow **EWS staging** (`.github/workflows/ews-staging.yml`) berjalan setelah setiap deploy. Ia menjalankan `run_ews.py` dan mengirim alert ke `POST /api/ingest/ews`; batch pertama mengganti semua alert lama. Status UKO, daftar alert, dan tanda anomali di grafik DPK berasal dari sini.
+
+Keempat job ML (EWS, clustering, forecast, LLM) tidak memakai `ml/data` dari checkout. Job mengambil data yang sedang dipakai dashboard dari VPS lewat SSH (`.github/actions/staging-live-data`), dan juga berjalan setelah CSV diganti langsung di VPS. Lihat [Memperbarui data CSV](#memperbarui-data-csv).
+
 Workflow **LLM staging** (`.github/workflows/llm-staging.yml`) juga berjalan setelah setiap deploy. Ia menjalankan EWS lalu `run_llm.py` untuk UKO di `LLM_UKO_CODES`, dan mengirim satu run rekomendasi per UKO ke `POST /api/ingest/runs`, sehingga panel **Rekomendasi tindakan** menampilkan rekomendasi LLM, bukan run `rules-v1`. Ollama dan model `qwen2.5:7b-instruct` (±4,7 GB disk, ±6 GB RAM) berjalan di runner GitHub, bukan di VPS: VPS staging hanya punya RAM 2 GB, yang sudah dipakai backend dan database. Untuk repository private, runner `ubuntu-latest` hanya punya 2 CPU dan RAM 7 GB, sehingga satu jawaban model 7B bisa makan belasan menit. Kalau run sering timeout (`Ollama /api/chat gave no answer within ...`), isi variable `OLLAMA_MODEL` dengan `qwen2.5:3b-instruct` (±2 GB, 2–3× lebih cepat). Model disimpan di cache GitHub Actions, jadi hanya diunduh pada run pertama. Tanpa GPU, satu run untuk 5 UKO bisa memakan puluhan menit. Ringkasan run menampilkan log per UKO serta jumlah run yang terkirim, ditolak (UKO tanpa user operasional aktif), dan yang memakai template karena jawaban model terus gagal validasi (`model_version` berakhiran `+template-…`). Hasil lengkapnya ada di artifact `llm-recommendations`. Run manual lewat **Actions → LLM staging → Run workflow** bisa memilih `provider` `template` (teks rule-based dengan kontrak yang sama, tanpa model) atau `model` lain, misalnya `qwen2.5:3b-instruct`.
 
 Ketiga workflow melewati run yang tidak perlu. Langkah pertama menghitung hash dari input job (blob git `ml/data`, model, script, requirements, dan input manual seperti `model` atau `as_of`), lalu membandingkannya dengan hash yang disimpan staging lewat `GET /api/ingest/fingerprints/<job>`. Kalau sama, staging sudah menampilkan hasil yang persis sama, jadi instalasi dan run dilewati dan ringkasan run menyebutkannya. Kalau berbeda, belum ada hash (misalnya database baru), atau staging tidak terjangkau, job tetap berjalan. Untuk memaksa run, centang **force** saat **Run workflow**.
@@ -235,38 +239,65 @@ Buka `https://<domain-asli>` lalu masuk di halaman login dengan salah satu akun 
 
 ## Memperbarui data CSV
 
-Ada dua cara memperbarui data. Cara utama adalah lewat `main`, karena hanya cara ini yang ikut memperbarui hasil clustering, forecast, dan LLM.
+Ada dua cara memperbarui data: lewat `main` (disarankan, karena tercatat di git) atau langsung di VPS. Keduanya memperbarui KPI dashboard, alert EWS, klaster, forecast, dan rekomendasi LLM.
+
+Di VPS ada dua folder data:
+
+- `/opt/capstone/ml/data` adalah **kotak masuk**. Deploy menaruh CSV dari repository di sini, dan CSV boleh diganti langsung di sini.
+- `/opt/capstone/ml-live/data` adalah **data yang dipakai**, yang di-mount read-only ke `migrate` dan `backend`. CSV baru hanya pindah ke sini kalau lolos pemeriksaan format dan berhasil dimuat backend. Restart container atau reboot VPS tidak pernah memuat data rusak. Data sebelumnya disimpan di `ml-live/data.prev` untuk rollback.
+
+### Pemeriksaan format (data rusak)
+
+`data-watch.sh` memeriksa CSV baru sebelum dipakai. CSV ditolak kalau:
+
+- file wajib (`meta/uko_profile.csv` dengan kolom `Kode uker`, `dpk/dpk_dpk_iws_harian.csv` dengan kolom `TANGGAL`) hilang atau kosong;
+- ada file dari data yang dipakai yang hilang, atau kolomnya (header) berbeda;
+- ada baris dengan jumlah kolom yang salah, tanggal bukan `YYYY-MM-DD` (`BULAN` bukan `YYYY-MM`), atau nilai yang bukan angka (`NaN` dan kosong boleh);
+- jumlah baris sebuah file tinggal kurang dari separuh data yang dipakai (upload terpotong).
+
+CSV yang lolos pemeriksaan lalu diterapkan: database dibackup, `migrate` (seed ulang) dan `backend` dibuat ulang, dan backend harus melaporkan tanggal data baru lewat `/api/health/data`. Kalau seed atau backend gagal, data **di-rollback otomatis** ke data terakhir yang bekerja. Pada semua kasus penolakan, dashboard tetap memakai data terakhir yang bekerja, dan alasannya tercatat.
 
 ### Lewat main (disarankan)
 
-Data dashboard diperbarui otomatis setiap kali CSV baru masuk ke `main`. Dashboard, seed, dan job ML memakai data yang sama. Tanpa git, CSV bisa diunggah lewat web GitHub: buka folder `ml/data/...`, pilih **Add file → Upload files** dengan nama file yang sama, lalu buat PR dan merge.
+Tanpa git, CSV bisa diunggah lewat web GitHub: buka folder `ml/data/...`, pilih **Add file → Upload files** dengan nama file yang sama, lalu buat PR dan merge.
 
 1. Buat branch, ganti file di `ml/data` dengan CSV baru (nama file dan kolom tetap sama), lalu buat PR ke `main`.
-2. CI menjalankan test, termasuk test ML terhadap data baru. Setelah PR di-merge, **Deploy staging** berjalan otomatis.
-3. Deploy mencatat tanggal terakhir dan CSV yang berubah di ringkasan run, membackup database, menyalin `ml/data` ke VPS, lalu membuat ulang `migrate` (seed ulang) dan `backend` (membaca ulang CSV). Pemicu pembuatan ulang ini adalah `ML_DATA_VERSION`, yaitu id git folder `ml/data`.
-4. Deploy gagal kalau `GET /api/health/data` tidak melaporkan tanggal terakhir CSV commit tersebut.
-5. Setelah deploy sukses, **Clustering staging**, **Forecast staging**, dan **LLM staging** berjalan dengan data baru. Masing-masing melewati run bila inputnya tidak berubah.
+2. CI menjalankan test. Setelah PR di-merge, **Deploy staging** berjalan otomatis.
+3. Deploy mencatat tanggal terakhir dan CSV yang berubah di ringkasan run, membackup database, menyalin CSV ke kotak masuk, lalu memeriksa dan menerapkannya seperti di atas. Pemicu seed ulang adalah `ML_DATA_VERSION`, yaitu id git folder `ml/data`.
+4. Kalau CSV ditolak, rilis aplikasi tetap terpasang dengan data terakhir yang bekerja, tetapi run deploy **gagal** dengan pesan "CSVs refused" dan daftar masalahnya. Kalau backend gagal memuat CSV baru, deploy mengembalikan data lama lalu gagal.
+5. Setelah deploy sukses, **EWS staging**, **Clustering staging**, **Forecast staging**, dan **LLM staging** berjalan pada data yang dipakai.
 
 ### Langsung di VPS
 
-CSV juga boleh diganti langsung di `/opt/capstone/ml/data` (nama file dan kolom tetap sama). `data-watch.sh` berjalan lewat cron setiap 5 menit dan menerapkannya otomatis:
+Ganti CSV di `/opt/capstone/ml/data` (nama file dan kolom tetap sama). `data-watch.sh` berjalan lewat cron setiap 5 menit:
 
 1. Script membandingkan hash isi semua CSV dengan data terakhir yang diterapkan (`/opt/capstone/ml-data.state`). Kalau berbeda, script menunggu 30 detik dan memastikan file tidak sedang diunggah.
-2. Script memeriksa file wajib (`meta/uko_profile.csv` dengan kolom `Kode uker`, `dpk/dpk_dpk_iws_harian.csv` dengan kolom `TANGGAL`).
-3. Database dibackup, lalu `migrate` (seed ulang) dan `backend` (membaca ulang CSV) dibuat ulang dengan image rilis yang sedang berjalan.
-4. Script menunggu `/api/health/data` menjawab, lalu mencatat data ini sebagai yang diterapkan.
+2. CSV diperiksa dan diterapkan seperti di atas, dengan image rilis yang sedang berjalan. Data yang ditolak dicatat sekali saja, dan script mencoba lagi begitu CSV diganti. Selama deploy berjalan, script tidak melakukan apa pun.
+3. Setelah backend memakai data baru, script meminta GitHub menjalankan ulang EWS, clustering, forecast, dan LLM (`repository_dispatch` `staging-data-changed`). Job-job itu mengambil data yang dipakai dari VPS lewat SSH, jadi alert dan rekomendasi ikut diperbarui. Waktunya beberapa menit untuk EWS, dan bisa puluhan menit untuk LLM.
 
-Kalau file wajib tidak lengkap atau seed gagal, data ditolak dan dashboard tetap memakai data sebelumnya. Data yang ditolak dicatat sekali saja, dan script mencoba lagi begitu CSV diganti. Selama deploy berjalan, script tidak melakukan apa pun. Hasilnya tercatat di `/opt/capstone/data-watch.log`:
+Permintaan ke GitHub memerlukan token yang disiapkan satu kali. Tanpa token, hanya KPI yang ikut diperbarui, dan log mencatat peringatan.
+
+1. Di GitHub, buat **fine-grained personal access token** dengan akses hanya ke repository ini dan permission **Contents: Read and write** (syarat `repository_dispatch`). Beri masa berlaku, lalu catat tanggal kedaluwarsanya.
+2. Simpan di VPS sebagai pengguna `deploy`, terpisah dari `.env`:
+
+   ```bash
+   cd /opt/capstone
+   umask 077
+   printf 'GITHUB_REPOSITORY=%s
+GITHUB_DISPATCH_TOKEN=%s
+' if-capstone-26/CAPSTONE-01 'TOKEN_BARU' > github-dispatch.env
+   ```
+
+   Ganti `TOKEN_BARU` dengan token tersebut. Token tidak pernah dicetak ke log, dan dikirim ke `curl` lewat stdin.
+
+Hasilnya tercatat di `/opt/capstone/data-watch.log`:
 
 ```bash
-tail -n 20 /opt/capstone/data-watch.log
+tail -n 30 /opt/capstone/data-watch.log
 cat /opt/capstone/ml-data.state
 ```
 
-Batasan cara ini:
-
-- **Clustering, forecast, dan LLM tidak ikut diperbarui.** Job ML berjalan di GitHub Actions dan membaca CSV dari repository.
-- **Deploy berikutnya memakai CSV dari repository.** Sebelum menimpa, deploy menyimpan salinan CSV server di `/opt/capstone/ml-data-server/<waktu>` (tiga terakhir) dan menampilkan peringatan "CSVs changed on the server" di run deploy. Agar data itu tetap dipakai, commit CSV tersebut ke `ml/data`.
+Deploy berikutnya tetap memakai CSV dari repository. Sebelum menimpa kotak masuk, deploy menyimpan salinan CSV server di `/opt/capstone/ml-data-server/<waktu>` (tiga terakhir) dan menampilkan peringatan "CSVs changed on the server" di run deploy. Agar data itu tetap dipakai, commit CSV tersebut ke `ml/data`.
 
 ### Mengecek data yang tampil
 
