@@ -2,8 +2,9 @@ name: LLM staging
 
 # Writes the LLM summary and recommendations of each UKO in LLM_UKO_CODES and posts them as recommendation runs
 # to staging (POST /api/ingest/runs), so the UKO panel shows them instead of the rules-v1 run. Ollama and the model
-# run on this GitHub runner (16 GB RAM), not on the 2 GB VPS: qwen2.5:7b-instruct needs about 6 GB, which the VPS
-# cannot spare next to the backend and the database. Like the clustering and forecast jobs it follows each staging
+# run on this GitHub runner, not on the 2 GB VPS: qwen2.5:7b-instruct needs about 6 GB, which the VPS cannot spare
+# next to the backend and the database. The runner of a private repository has only 2 CPU and 7 GB RAM, so one 7B
+# answer can take many minutes; set the OLLAMA_MODEL variable to qwen2.5:3b-instruct when runs time out. Like the clustering and forecast jobs it follows each staging
 # deploy, because the deploy is what copies this commit's ml/data to the VPS.
 on:
   workflow_run:
