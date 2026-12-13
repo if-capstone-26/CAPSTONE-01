@@ -17,6 +17,7 @@ import { CsvUkoRepository } from './repositories/csv-uko.repository.js';
     UkoAccessService,
     { provide: UkoRepository, useClass: CsvUkoRepository },
   ],
-  exports: [UkoService, UkoAccessService],
+  // UkoRepository is shared with the health check, so it reports the same cached CSV data the dashboard serves.
+  exports: [UkoService, UkoAccessService, UkoRepository],
 })
 export class UkoModule {}
