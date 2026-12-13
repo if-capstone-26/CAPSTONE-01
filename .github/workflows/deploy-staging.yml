@@ -206,19 +206,38 @@ jobs:
             "${STAGING_USER}@${STAGING_HOST}:/opt/capstone/backup.sh"
           scp "${ssh_args[@]}" infrastructure/staging/monitor.sh \
             "${STAGING_USER}@${STAGING_HOST}:/opt/capstone/monitor.sh"
+          scp "${ssh_args[@]}" infrastructure/staging/data-watch.sh \
+            "${STAGING_USER}@${STAGING_HOST}:/opt/capstone/data-watch.sh"
           ssh "${ssh_args[@]}" "${STAGING_USER}@${STAGING_HOST}" \
-            'chmod 750 /opt/capstone/backup.sh /opt/capstone/monitor.sh'
+            'chmod 750 /opt/capstone/backup.sh /opt/capstone/monitor.sh /opt/capstone/data-watch.sh'
           # The seed and backend read the ml/data CSVs at runtime. Extract into a
           # fresh folder, then swap it in so containers never see a partial copy.
+          # The repository's CSVs win: CSVs replaced directly on the server (applied by data-watch.sh, or not yet)
+          # are kept in /opt/capstone/ml-data-server/<time> (last 3) and flagged as a warning on this run.
           tar -C ml -czf - data |
             ssh "${ssh_args[@]}" "${STAGING_USER}@${STAGING_HOST}" '
               set -eu
               cd /opt/capstone
+              # data-watch.sh and monitor.sh stay idle from here until the deploy step finishes (or for 60 minutes
+              # when a deploy fails), so the swapped CSVs are not taken for a change made on the server.
+              touch deploy-in-progress
               mkdir -p ml
               rm -rf ml/data.new ml/data.old
               mkdir ml/data.new
               tar -xzf - -C ml/data.new --strip-components=1
               chmod -R a+rX ml
+              if [ -d ml/data ] && [ -f ml-data.state ]; then
+                current="$(cd ml/data && find . -type f -name "*.csv" -print0 | sort -z | xargs -0 -r sha256sum | sha256sum | cut -d" " -f1)"
+                applied="$(grep -m 1 "^sha=" ml-data.state | cut -d= -f2- || true)"
+                source="$(grep -m 1 "^source=" ml-data.state | cut -d= -f2- || true)"
+                if [ "$source" = server ] || [ "$current" != "$applied" ]; then
+                  kept="ml-data-server/$(date -u +%Y%m%dT%H%M%SZ)"
+                  mkdir -p ml-data-server
+                  cp -a ml/data "$kept"
+                  ls -1d ml-data-server/*/ | sort -r | tail -n +4 | xargs -r rm -rf
+                  echo "::warning title=CSVs changed on the server::The deploy replaces them with the repository CSVs. A copy is in /opt/capstone/${kept}; commit the CSVs to ml/data to keep them."
+                fi
+              fi
               if [ -d ml/data ]; then mv ml/data ml/data.old; fi
               mv ml/data.new ml/data
               rm -rf ml/data.old'
@@ -293,11 +312,14 @@ jobs:
           exec 8>/opt/capstone/deploy.lock
           flock 8
 
-          # Daily database backup and the 5-minute health monitor, kept in the deploy user's crontab.
+          # Daily database backup, the 5-minute health monitor and the 5-minute watcher that applies CSVs replaced
+          # directly on the server, kept in the deploy user's crontab.
           {
-            crontab -l 2>/dev/null | grep -vF -e /opt/capstone/backup.sh -e /opt/capstone/monitor.sh || true
+            crontab -l 2>/dev/null |
+              grep -vF -e /opt/capstone/backup.sh -e /opt/capstone/monitor.sh -e /opt/capstone/data-watch.sh || true
             echo '0 2 * * * /opt/capstone/backup.sh >> /opt/capstone/backup.log 2>&1'
             echo '*/5 * * * * /opt/capstone/monitor.sh >> /opt/capstone/monitor.log 2>&1'
+            echo '*/5 * * * * /opt/capstone/data-watch.sh >> /opt/capstone/data-watch.log 2>&1'
           } | crontab -
 
           # Back up the database before migrate and the seed touch it. The first deploy has no database yet.
@@ -397,6 +419,12 @@ jobs:
             echo "The backend serves other data than this commit's ml/data (latest ${EXPECTED_DATA_DATE})." >&2
             exit 1
           fi
+          # The data now applied, so data-watch.sh only acts on CSVs replaced on the server after this deploy.
+          data_sha="$(cd ml/data && find . -type f -name '*.csv' -print0 | sort -z | xargs -0 -r sha256sum |
+            sha256sum | cut -d' ' -f1)"
+          printf 'sha=%s\nversion=%s\nsource=deploy\napplied=%s\n' "$data_sha" "$ML_DATA_VERSION" \
+            "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > ml-data.state
+          rm -f deploy-in-progress
           docker compose ps
 
           # Mark this release as the most recently used and keep only the last KEEP_RELEASES.

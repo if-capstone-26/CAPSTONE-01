@@ -235,13 +235,40 @@ Buka `https://<domain-asli>` lalu masuk di halaman login dengan salah satu akun 
 
 ## Memperbarui data CSV
 
-Data dashboard diperbarui otomatis setiap kali CSV baru masuk ke `main`. Git menjadi satu-satunya sumber data, sehingga dashboard, seed, dan job ML selalu memakai data yang sama. Jangan mengganti CSV langsung di VPS: perubahan itu tertimpa deploy berikutnya dan tidak ikut terbaca oleh job ML.
+Ada dua cara memperbarui data. Cara utama adalah lewat `main`, karena hanya cara ini yang ikut memperbarui hasil clustering, forecast, dan LLM.
+
+### Lewat main (disarankan)
+
+Data dashboard diperbarui otomatis setiap kali CSV baru masuk ke `main`. Dashboard, seed, dan job ML memakai data yang sama. Tanpa git, CSV bisa diunggah lewat web GitHub: buka folder `ml/data/...`, pilih **Add file → Upload files** dengan nama file yang sama, lalu buat PR dan merge.
 
 1. Buat branch, ganti file di `ml/data` dengan CSV baru (nama file dan kolom tetap sama), lalu buat PR ke `main`.
 2. CI menjalankan test, termasuk test ML terhadap data baru. Setelah PR di-merge, **Deploy staging** berjalan otomatis.
 3. Deploy mencatat tanggal terakhir dan CSV yang berubah di ringkasan run, membackup database, menyalin `ml/data` ke VPS, lalu membuat ulang `migrate` (seed ulang) dan `backend` (membaca ulang CSV). Pemicu pembuatan ulang ini adalah `ML_DATA_VERSION`, yaitu id git folder `ml/data`.
 4. Deploy gagal kalau `GET /api/health/data` tidak melaporkan tanggal terakhir CSV commit tersebut.
 5. Setelah deploy sukses, **Clustering staging**, **Forecast staging**, dan **LLM staging** berjalan dengan data baru. Masing-masing melewati run bila inputnya tidak berubah.
+
+### Langsung di VPS
+
+CSV juga boleh diganti langsung di `/opt/capstone/ml/data` (nama file dan kolom tetap sama). `data-watch.sh` berjalan lewat cron setiap 5 menit dan menerapkannya otomatis:
+
+1. Script membandingkan hash isi semua CSV dengan data terakhir yang diterapkan (`/opt/capstone/ml-data.state`). Kalau berbeda, script menunggu 30 detik dan memastikan file tidak sedang diunggah.
+2. Script memeriksa file wajib (`meta/uko_profile.csv` dengan kolom `Kode uker`, `dpk/dpk_dpk_iws_harian.csv` dengan kolom `TANGGAL`).
+3. Database dibackup, lalu `migrate` (seed ulang) dan `backend` (membaca ulang CSV) dibuat ulang dengan image rilis yang sedang berjalan.
+4. Script menunggu `/api/health/data` menjawab, lalu mencatat data ini sebagai yang diterapkan.
+
+Kalau file wajib tidak lengkap atau seed gagal, data ditolak dan dashboard tetap memakai data sebelumnya. Data yang ditolak dicatat sekali saja, dan script mencoba lagi begitu CSV diganti. Selama deploy berjalan, script tidak melakukan apa pun. Hasilnya tercatat di `/opt/capstone/data-watch.log`:
+
+```bash
+tail -n 20 /opt/capstone/data-watch.log
+cat /opt/capstone/ml-data.state
+```
+
+Batasan cara ini:
+
+- **Clustering, forecast, dan LLM tidak ikut diperbarui.** Job ML berjalan di GitHub Actions dan membaca CSV dari repository.
+- **Deploy berikutnya memakai CSV dari repository.** Sebelum menimpa, deploy menyimpan salinan CSV server di `/opt/capstone/ml-data-server/<waktu>` (tiga terakhir) dan menampilkan peringatan "CSVs changed on the server" di run deploy. Agar data itu tetap dipakai, commit CSV tersebut ke `ml/data`.
+
+### Mengecek data yang tampil
 
 Cek tanggal data yang sedang tampil kapan saja, tanpa login:
 
@@ -283,6 +310,7 @@ Entri cron yang dipasang deploy (cek dengan `crontab -l` sebagai pengguna `deplo
 ```cron
 0 2 * * * /opt/capstone/backup.sh >> /opt/capstone/backup.log 2>&1
 */5 * * * * /opt/capstone/monitor.sh >> /opt/capstone/monitor.log 2>&1
+*/5 * * * * /opt/capstone/data-watch.sh >> /opt/capstone/data-watch.log 2>&1
 ```
 
 Simpan salinan backup terpisah dari VPS untuk pemulihan jika host hilang. Sebelum restore, ambil backup kondisi saat ini dan hentikan backend:
@@ -309,7 +337,7 @@ Setiap `docker compose pull` manual di server memerlukan login GHCR baru. Setela
 
 Ada dua lapis pemantauan:
 
-- **`monitor.sh` di VPS, setiap 5 menit** (cron pengguna `deploy`). Script ini memeriksa status container `db`, `backend`, `frontend`, dan `proxy`, `/api/health` dan `/api/health/data` dari dalam container backend, sisa disk (minimal 1024 MB), dan umur backup terbaru (maksimal 26 jam). Container yang mati atau unhealthy dinyalakan ulang satu kali. Script hanya menulis ke `/opt/capstone/monitor.log` bila ada masalah atau tindakan, dan memangkas log itu sendiri. Selama deploy berjalan, script tidak melakukan apa pun.
+- **`monitor.sh` di VPS, setiap 5 menit** (cron pengguna `deploy`). Script ini memeriksa status container `db`, `backend`, `frontend`, dan `proxy`, `/api/health` dan `/api/health/data` dari dalam container backend, sisa disk (minimal 1024 MB), dan umur backup terbaru (maksimal 26 jam). Container yang mati atau unhealthy dinyalakan ulang satu kali, memakai tag rilis dan versi data yang sedang berjalan. Script hanya menulis ke `/opt/capstone/monitor.log` bila ada masalah atau tindakan, dan memangkas log itu sendiri. Selama deploy berjalan, script tidak melakukan apa pun.
 - **Workflow Monitor staging, setiap 6 jam** dari luar VPS (`.github/workflows/monitor-staging.yml`, juga bisa dijalankan manual). Workflow ini memeriksa halaman dan `/api/health`, memastikan tanggal data di staging sama dengan CSV terbaru di `main`, dan memastikan sertifikat HTTPS masih berlaku minimal 14 hari. Run yang gagal dikirim GitHub lewat email ke anggota tim yang mengaktifkan notifikasi workflow gagal (**Settings → Notifications → Actions** di akun GitHub masing-masing).
 
 Melihat temuan monitor di VPS:

@@ -19,6 +19,10 @@ exec 8>/opt/capstone/deploy.lock
 if ! flock -n 8; then
 	exit 0
 fi
+# A deploy in progress (or one that failed within the last hour) is handled by the deploy workflow.
+if [[ -n "$(find /opt/capstone/deploy-in-progress -mmin -60 2>/dev/null)" ]]; then
+	exit 0
+fi
 
 problems=0
 say() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
@@ -38,7 +42,14 @@ for service in "${SERVICES[@]}"; do
 		running/healthy | running/none | running/starting) ;;
 		*)
 			say "ACTION $service is $state; starting it again"
-			docker compose up -d "$service" >/dev/null 2>&1 || true
+			if [[ "$state" == missing ]]; then
+				# Recreate with the deployed release and data version, never the compose defaults (tag staging).
+				IMAGE_TAG="$(tail -n 1 /opt/capstone/release-history 2>/dev/null || echo staging)" \
+					ML_DATA_VERSION="$(grep -m 1 '^version=' /opt/capstone/ml-data.state 2>/dev/null | cut -d= -f2-)" \
+					docker compose up -d --no-deps "$service" >/dev/null 2>&1 || true
+			else
+				docker compose restart "$service" >/dev/null 2>&1 || true
+			fi
 			sleep 20
 			state="$(state_of "$service")"
 			case "$state" in
