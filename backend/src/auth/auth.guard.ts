@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
+import { parseInt64Id } from '../common/int64.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuthRequest, AuthUser, authUserInclude } from './auth.types.js';
 import { bearerToken } from './bearer.js';
@@ -57,11 +58,12 @@ export class AuthGuard implements CanActivate {
   /** Dev-only identity: loads the active user named by the X-User-Id header. */
   private async fromUserHeader(request: AuthRequest): Promise<AuthUser> {
     const header = request.header(USER_HEADER);
-    if (!header || !/^\d+$/.test(header)) {
+    const id = header ? parseInt64Id(header) : null;
+    if (id === null) {
       throw new UnauthorizedException('Missing or invalid X-User-Id header');
     }
     const user = await this.prisma.user.findUnique({
-      where: { id: BigInt(header) },
+      where: { id },
       include: authUserInclude,
     });
     if (!user || !user.isActive) {

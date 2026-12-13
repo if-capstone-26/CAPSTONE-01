@@ -231,6 +231,7 @@ export class TempUserPool {
       });
       await tx.summaryRun.deleteMany({ where: { id: { in: runIds } } });
       await tx.metricValue.deleteMany({ where: { user: temp } });
+      await tx.auditLog.deleteMany({ where: { actor: temp } });
       await tx.user.deleteMany({ where: temp });
     });
     return this.prisma.user.count();

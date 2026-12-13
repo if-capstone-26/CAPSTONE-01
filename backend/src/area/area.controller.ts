@@ -1,4 +1,5 @@
 import { Controller, Get, Param, UseGuards } from '@nestjs/common';
+import { ParseCodePipe } from '../common/parse-code.pipe.js';
 import { AuthGuard } from '../auth/auth.guard.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
@@ -20,7 +21,10 @@ export class AreaController {
 
   /** Returns the aggregated dashboard of one area within the caller's jurisdiction. */
   @Get(':code')
-  findOne(@CurrentUser() user: AuthUser, @Param('code') code: string) {
+  findOne(
+    @CurrentUser() user: AuthUser,
+    @Param('code', ParseCodePipe) code: string,
+  ) {
     return this.areaService.findByCode(user, code);
   }
 }

@@ -85,6 +85,10 @@ Building blocks in `src/auth/`:
 - `@Roles([UserRole.operational])` restricts a route to specific roles (`403` otherwise).
 - `ukoJurisdiction(user)` (`jurisdiction.ts`) returns a Prisma `where` limiting UKOs to the caller's jurisdiction.
 
+Input that can never match a row is refused before it reaches the database: ids (the `X-User-Id` header, `:runId`) must be digits within the bigint range (`401` / `400`), and `:code` params of `/api/uko` and `/api/areas` must match `[A-Za-z0-9_-]{1,32}` (`404`).
+
+Every served drill-down `GET /api/uko/:code` writes one row to `audit_logs` (actor, `uko.view`, UKO code, time) through `AuditService` (SC-03). Refused requests (`401`/`403`/`404`) and area aggregates write none. A future report download endpoint should record `AuditAction.reportDownload` the same way.
+
 `/api/uko` serves real DPK figures from the CSVs in `ML_DATA_DIR` (default `../ml/data`) for every office, and alerts from `ews_alerts`, filled by the EWS job through `POST /api/ingest/ews`. Credit, CIR and CKPN KPIs, products and analysis are still placeholders from `uko.dummy.ts`. Jurisdiction is checked against the `ukos` table.
 
 ## Anomaly clustering
@@ -118,7 +122,8 @@ src/
 ├── prisma/                     # global PrismaModule / PrismaService
 ├── auth/                       # login/logout, sessions, bearer + X-User-Id guard, @Roles, @CurrentUser, jurisdiction, GET /me
 ├── anomaly-clusters/           # clustering ingest, aggregation and grouping per jurisdiction / area / UKO
-├── common/                     # serialization helpers, ParseBigIntPipe
+├── audit/                      # AuditService: audit_logs records for sensitive reads (SC-03)
+├── common/                     # serialization helpers, int64 id parsing, ParseBigIntPipe, ParseCodePipe
 ├── recommendations/            # runs, selections, history, ingest, rules + scoring
 ├── health/                     # health check
 └── uko/
