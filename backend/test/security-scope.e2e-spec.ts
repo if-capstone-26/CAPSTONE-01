@@ -288,10 +288,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(res.status).toBeGreaterThanOrEqual(400);
       });
 
-      // SECURITY FINDING F3: a NUL byte in :code reaches Postgres, which rejects it ("invalid byte
-      // sequence for encoding UTF8: 0x00"), and the request ends in 500 instead of 404.
-      // Repro: curl -H "X-User-Id: 2" http://localhost:3000/api/uko/1074%00  -> 500
-      it.skip('F3 a NUL byte in :code is 404 (engine: 500)', async () => {
+      // F3 (#96, fixed): a NUL byte in :code used to reach Postgres ("invalid byte sequence for
+      // encoding UTF8: 0x00") and end in 500; ParseCodePipe now answers 404 before any query.
+      it('F3 a NUL byte in :code is 404', async () => {
         await http().get('/api/uko/1074%00').set(as('areaMedan1')).expect(404);
       });
 

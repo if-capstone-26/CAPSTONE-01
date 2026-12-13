@@ -5,6 +5,7 @@ import {
   ParseIntPipe,
   UseGuards,
 } from '@nestjs/common';
+import { ParseCodePipe } from '../common/parse-code.pipe.js';
 import { AuthGuard } from '../auth/auth.guard.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
@@ -37,13 +38,19 @@ export class AnomalyClustersController {
   /** Groups the UKOs of one area by cluster. */
   @Get('areas/:code/anomaly-clusters')
   @Roles([UserRole.area, UserRole.regional])
-  area(@CurrentUser() user: AuthUser, @Param('code') code: string) {
+  area(
+    @CurrentUser() user: AuthUser,
+    @Param('code', ParseCodePipe) code: string,
+  ) {
     return this.clusters.forArea(user, code);
   }
 
   /** Returns the cluster and anomalies of one UKO. */
   @Get('uko/:code/cluster')
-  uko(@CurrentUser() user: AuthUser, @Param('code') code: string) {
+  uko(
+    @CurrentUser() user: AuthUser,
+    @Param('code', ParseCodePipe) code: string,
+  ) {
     return this.clusters.forUko(user, code);
   }
 }

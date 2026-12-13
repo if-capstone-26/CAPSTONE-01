@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AuditModule } from '../audit/audit.module.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { EwsModule } from '../ews/ews.module.js';
 import { ForecastsModule } from '../forecasts/forecasts.module.js';
@@ -9,7 +10,7 @@ import { UkoRepository } from './repositories/uko.repository.js';
 import { CsvUkoRepository } from './repositories/csv-uko.repository.js';
 
 @Module({
-  imports: [AuthModule, EwsModule, ForecastsModule],
+  imports: [AuditModule, AuthModule, EwsModule, ForecastsModule],
   controllers: [UkoController],
   providers: [
     UkoService,

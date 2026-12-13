@@ -219,6 +219,7 @@ model User {
   selections   RecommendationSelection[]
   scores       RecommendationScore[]
   sessions     Session[]
+  auditLogs    AuditLog[]
 
   @@index([areaId], map: "ix_users_area")
   @@index([regionId], map: "ix_users_region")
@@ -442,4 +443,20 @@ model IngestFingerprint {
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@map("ingest_fingerprints")
+}
+
+/// One row per audited access to sensitive data (SC-03): who, which action, on what, and when.
+model AuditLog {
+  id         BigInt   @id @default(autoincrement())
+  actorId    BigInt   @map("actor_id")
+  action     String   @db.VarChar(64)
+  targetType String   @map("target_type") @db.VarChar(32)
+  targetCode String   @map("target_code") @db.VarChar(64)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  actor User @relation(fields: [actorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([actorId, createdAt], map: "ix_audit_logs_actor_created")
+  @@index([targetType, targetCode, createdAt], map: "ix_audit_logs_target_created")
+  @@map("audit_logs")
 }

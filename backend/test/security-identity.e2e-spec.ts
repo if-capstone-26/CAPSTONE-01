@@ -96,10 +96,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
         },
       );
 
-      // SECURITY FINDING F1: an id above 9223372036854775807 passes the /^\d+$/ check, Prisma
-      // rejects the bigint and the guard answers 500 instead of 401.
-      // Repro: curl -H "X-User-Id: 9223372036854775808" http://localhost:3000/api/me  -> 500
-      it.skip('F1 an id beyond the bigint range is 401 (engine: 500)', async () => {
+      // F1 (#94, fixed): an id above 9223372036854775807 used to reach Prisma and end in 500.
+      it('F1 an id beyond the bigint range is 401', async () => {
         await http()
           .get('/api/me')
           .set('X-User-Id', INT64_OVERFLOW)
@@ -237,10 +235,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(res.status).toBeGreaterThanOrEqual(400);
       });
 
-      // SECURITY FINDING F2: ParseBigIntPipe accepts any digit string, Prisma rejects values above
-      // int64 and the request ends in 500 instead of 400 or 404.
-      // Repro: curl -H "X-User-Id: 7" http://localhost:3000/api/recommendations/runs/9223372036854775808 -> 500
-      it.skip('F2 a run id beyond the bigint range is 400 or 404 (engine: 500)', async () => {
+      // F2 (#95, fixed): ParseBigIntPipe used to accept any digit string, so ids above int64 ended in 500.
+      it('F2 a run id beyond the bigint range is 400 or 404', async () => {
         const res = await http()
           .get(`/api/recommendations/runs/${INT64_OVERFLOW}`)
           .set(asUser(ids.maya));
