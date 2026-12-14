@@ -49,16 +49,32 @@ runs:
         rm -rf "$RUNNER_TEMP/live-data"
         mkdir -p "$RUNNER_TEMP/live-data"
         # Read-only on the VPS: tar the folder as it is now. data-watch.sh swaps it with a rename, so the copy is
-        # either the old or the new data, never half of each.
+        # either the old or the new data, never half of each. Until the first deploy with data-watch.sh creates
+        # ml-live, the backend still reads /opt/capstone/ml (the old layout), so that is the data in use then.
+        # Pick the folder in a separate call: a missing folder then gives a clear message, not a gzip error.
         status=0
-        ssh "${ssh_args[@]}" "${STAGING_USER}@${STAGING_HOST}" \
-          'test -d /opt/capstone/ml-live/data && tar -C /opt/capstone/ml-live -czf - data' |
-          tar -xzf - -C "$RUNNER_TEMP/live-data" || status=$?
+        source_dir=$(ssh "${ssh_args[@]}" "${STAGING_USER}@${STAGING_HOST}" \
+          'for d in ml-live ml; do
+             if [ -s "/opt/capstone/$d/data/meta/uko_profile.csv" ]; then echo "$d"; exit 0; fi
+             if [ "$d" = ml-live ] && [ -d /opt/capstone/ml-live ]; then exit 3; fi
+           done
+           exit 3') || status=$?
+        if [[ "$status" == 0 ]]; then
+          ssh "${ssh_args[@]}" "${STAGING_USER}@${STAGING_HOST}" "tar -C /opt/capstone/$source_dir -czf - data" |
+            tar -xzf - -C "$RUNNER_TEMP/live-data" || status=$?
+        fi
         rm -f "$key"
+        if [[ "$status" == 3 ]]; then
+          echo "Staging has no CSV data (/opt/capstone/ml-live/data or /opt/capstone/ml/data); run Deploy staging first." >&2
+          exit 1
+        fi
         [[ "$status" == 0 && -s "$RUNNER_TEMP/live-data/data/meta/uko_profile.csv" ]] || {
-          echo "Staging has no data in use yet (/opt/capstone/ml-live/data); run Deploy staging first." >&2
+          echo "Could not download the CSVs from staging (exit $status); check the SSH secrets and that the VPS is up." >&2
           exit 1
         }
+        if [[ "$source_dir" == ml ]]; then
+          echo "::warning title=Old data layout::/opt/capstone/ml-live does not exist yet, so this run uses /opt/capstone/ml/data, which the backend reads until the next Deploy staging."
+        fi
         rm -rf ml/data
         mv "$RUNNER_TEMP/live-data/data" ml/data
         sha=$( (cd ml/data && find . -type f -name '*.csv' -print0 | sort -z | xargs -0 -r sha256sum) |
