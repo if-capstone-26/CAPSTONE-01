@@ -38,6 +38,8 @@ jobs:
         with:
           ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
+          # The parent commit too, to list the CSVs this commit changed.
+          fetch-depth: 2
 
       - name: Validate staging configuration and choose image tag
         id: image
@@ -68,6 +70,40 @@ jobs:
           }
           short_sha="$(git rev-parse --short=12 "$SOURCE_SHA")"
           echo "tag=sha-${short_sha}" >> "$GITHUB_OUTPUT"
+
+      # CSV updates are deployed like code: commit them to ml/data on main. The deploy then copies them to the
+      # VPS, recreates migrate (reseed) and the backend (reread) when ML_DATA_VERSION changes, and checks that the
+      # backend serves the commit's latest date; the clustering, forecast and LLM workflows follow the deploy.
+      - name: Describe the ml/data being deployed
+        id: data
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(git rev-parse "${SOURCE_SHA}:ml/data")"
+          # Latest TANGGAL of the table the backend dates the dashboard by (DPK_TOTAL_FILE in the backend).
+          latest="$(awk -F, 'NR == 1 { for (i = 1; i <= NF; i++) if ($i == "TANGGAL") c = i; next }
+            c && $c > max { max = $c } END { print max }' ml/data/dpk/dpk_dpk_iws_harian.csv)"
+          [[ "$latest" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { echo "No TANGGAL found in the DPK CSV." >&2; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+          {
+            echo "### ml/data"
+            echo
+            echo "Latest position date: **$latest** (data version ${version:0:12})."
+            echo
+            if git rev-parse --verify --quiet "${SOURCE_SHA}^" >/dev/null; then
+              changed="$(git diff --name-status "${SOURCE_SHA}^" "$SOURCE_SHA" -- ml/data)"
+              if [[ -n "$changed" ]]; then
+                echo "CSVs changed by this commit:"
+                echo
+                echo '```'
+                echo "$changed"
+                echo '```'
+              else
+                echo "This commit does not change ml/data."
+              fi
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -168,19 +204,40 @@ jobs:
             "${STAGING_USER}@${STAGING_HOST}:/opt/capstone/Caddyfile"
           scp "${ssh_args[@]}" infrastructure/staging/backup.sh \
             "${STAGING_USER}@${STAGING_HOST}:/opt/capstone/backup.sh"
+          scp "${ssh_args[@]}" infrastructure/staging/monitor.sh \
+            "${STAGING_USER}@${STAGING_HOST}:/opt/capstone/monitor.sh"
+          scp "${ssh_args[@]}" infrastructure/staging/data-watch.sh \
+            "${STAGING_USER}@${STAGING_HOST}:/opt/capstone/data-watch.sh"
           ssh "${ssh_args[@]}" "${STAGING_USER}@${STAGING_HOST}" \
-            'chmod 750 /opt/capstone/backup.sh'
+            'chmod 750 /opt/capstone/backup.sh /opt/capstone/monitor.sh /opt/capstone/data-watch.sh'
           # The seed and backend read the ml/data CSVs at runtime. Extract into a
           # fresh folder, then swap it in so containers never see a partial copy.
+          # The repository's CSVs win: CSVs replaced directly on the server (applied by data-watch.sh, or not yet)
+          # are kept in /opt/capstone/ml-data-server/<time> (last 3) and flagged as a warning on this run.
           tar -C ml -czf - data |
             ssh "${ssh_args[@]}" "${STAGING_USER}@${STAGING_HOST}" '
               set -eu
               cd /opt/capstone
+              # data-watch.sh and monitor.sh stay idle from here until the deploy step finishes (or for 60 minutes
+              # when a deploy fails), so the swapped CSVs are not taken for a change made on the server.
+              touch deploy-in-progress
               mkdir -p ml
               rm -rf ml/data.new ml/data.old
               mkdir ml/data.new
               tar -xzf - -C ml/data.new --strip-components=1
               chmod -R a+rX ml
+              if [ -d ml/data ] && [ -f ml-data.state ]; then
+                current="$(cd ml/data && find . -type f -name "*.csv" -print0 | sort -z | xargs -0 -r sha256sum | sha256sum | cut -d" " -f1)"
+                applied="$(grep -m 1 "^sha=" ml-data.state | cut -d= -f2- || true)"
+                source="$(grep -m 1 "^source=" ml-data.state | cut -d= -f2- || true)"
+                if [ "$source" = server ] || [ "$current" != "$applied" ]; then
+                  kept="ml-data-server/$(date -u +%Y%m%dT%H%M%SZ)"
+                  mkdir -p ml-data-server
+                  cp -a ml/data "$kept"
+                  ls -1d ml-data-server/*/ | sort -r | tail -n +4 | xargs -r rm -rf
+                  echo "::warning title=CSVs changed on the server::The deploy replaces them with the repository CSVs. A copy is in /opt/capstone/${kept}; commit the CSVs to ml/data to keep them."
+                fi
+              fi
               if [ -d ml/data ]; then mv ml/data ml/data.old; fi
               mv ml/data.new ml/data
               rm -rf ml/data.old'
@@ -227,7 +284,7 @@ jobs:
             ssh "${ssh_args[@]}" "${STAGING_USER}@${STAGING_HOST}" \
               'IFS= read -r ghcr_user; docker login ghcr.io --username "$ghcr_user" --password-stdin'
 
-      - name: Evict old releases (LRU), deploy, and check health
+      - name: Back up, evict old releases (LRU), deploy, and check health and data
         shell: bash
         env:
           STAGING_HOST: ${{ secrets.STAGING_HOST }}
@@ -237,15 +294,65 @@ jobs:
           MIN_FREE_MB: "2048"
           # Releases whose images stay on the VPS (this one included), so a recent rollback needs no pull.
           KEEP_RELEASES: "3"
+          ML_DATA_VERSION: ${{ steps.data.outputs.version }}
+          EXPECTED_DATA_DATE: ${{ steps.data.outputs.latest }}
         run: |
           set -euo pipefail
           ssh_args=(-i "$RUNNER_TEMP/staging-deploy-key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o BatchMode=yes)
           ssh "${ssh_args[@]}" \
             "${STAGING_USER}@${STAGING_HOST}" \
-            "IMAGE_TAG='$IMAGE_TAG' STAGING_DOMAIN='$STAGING_DOMAIN' MIN_FREE_MB='$MIN_FREE_MB' KEEP_RELEASES='$KEEP_RELEASES' bash -s" <<'REMOTE'
+            "IMAGE_TAG='$IMAGE_TAG' STAGING_DOMAIN='$STAGING_DOMAIN' MIN_FREE_MB='$MIN_FREE_MB' KEEP_RELEASES='$KEEP_RELEASES' ML_DATA_VERSION='$ML_DATA_VERSION' EXPECTED_DATA_DATE='$EXPECTED_DATA_DATE' bash -s" <<'REMOTE'
           set -Eeuo pipefail
           trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
           cd /opt/capstone
+          # Read by docker-compose.yml: a new data version recreates migrate (reseed) and the backend (reread).
+          export ML_DATA_VERSION
+
+          # monitor.sh skips its run while a deploy holds this lock, so it never restarts services mid-deploy.
+          exec 8>/opt/capstone/deploy.lock
+          flock 8
+
+          # Daily database backup, the 5-minute health monitor and the 5-minute watcher that applies CSVs replaced
+          # directly on the server, kept in the deploy user's crontab.
+          {
+            crontab -l 2>/dev/null |
+              grep -vF -e /opt/capstone/backup.sh -e /opt/capstone/monitor.sh -e /opt/capstone/data-watch.sh || true
+            echo '0 2 * * * /opt/capstone/backup.sh >> /opt/capstone/backup.log 2>&1'
+            echo '*/5 * * * * /opt/capstone/monitor.sh >> /opt/capstone/monitor.log 2>&1'
+            echo '*/5 * * * * /opt/capstone/data-watch.sh >> /opt/capstone/data-watch.log 2>&1'
+          } | crontab -
+
+          # Back up the database before migrate and the seed touch it. The first deploy has no database yet.
+          if [[ -n "$(docker compose ps --status running --quiet db 2>/dev/null)" ]]; then
+            ./backup.sh
+            echo "Backup before deploy: $(find backups -maxdepth 1 -name 'capstone-db-*.sql.gz' | sort | tail -n 1)"
+          fi
+
+          # This commit's CSVs are in ml/data. Containers read ml-live/data, the last data that worked: the new
+          # CSVs only replace it once they pass the format checks (data-watch.sh). Refused CSVs leave the data in
+          # use as it is; the release still goes out, and the run fails at the end so the team sees it.
+          previous_version="$(grep -m 1 '^version=' ml-data.state 2>/dev/null | cut -d= -f2- || true)"
+          if ./data-watch.sh stage; then
+            ./data-watch.sh promote
+            data_status=new
+          else
+            data_status=refused
+            if [[ ! -d ml-live/data ]]; then
+              echo "::error title=CSVs refused::No data in use yet and this commit's CSVs failed the checks above." >&2
+              exit 1
+            fi
+            ML_DATA_VERSION="${previous_version:-unknown}"
+            EXPECTED_DATA_DATE="$(./data-watch.sh latest)"
+            echo "::error title=CSVs refused::This commit's CSVs failed the checks above; staging keeps serving the last good data (up to ${EXPECTED_DATA_DATE})."
+          fi
+
+          # After a failed start on new CSVs: put the last good data back and recreate migrate and the backend.
+          restore_last_good_data() {
+            [[ "$data_status" == new && "$ML_DATA_VERSION" != "$previous_version" ]] || return 0
+            echo "Putting the last good data back in use." >&2
+            ./data-watch.sh rollback || return 0
+            ML_DATA_VERSION="${previous_version:-unknown}" docker compose up -d migrate backend || true
+          }
 
           # LRU image cache. Every deploy pulls new sha-<commit> images, and the old ones kept their tag, so the
           # former dangling-only prune never removed them and the disk filled up ("no space left on device").
@@ -314,6 +421,7 @@ jobs:
             echo "Staging health check timed out; recent service logs follow." >&2
             docker compose logs --tail=100 >&2 || true
             docker compose ps
+            restore_last_good_data
             exit 1
           fi
 
@@ -330,6 +438,20 @@ jobs:
             echo "X-User-Id header is not disabled (GET /api/me answered: $header_check)." >&2
             exit 1
           fi
+
+          # The backend must serve the data in use: proof that a data update reached the dashboard.
+          data="$(curl --fail --silent --show-error --max-time 60 "https://${STAGING_DOMAIN}/api/health/data" || true)"
+          echo "Data served: $data"
+          if [[ "$data" != *'"status":"ok"'* || "$data" != *"\"dataAsOf\":\"${EXPECTED_DATA_DATE}\""* ]]; then
+            echo "The backend does not serve the expected ml/data (latest ${EXPECTED_DATA_DATE})." >&2
+            restore_last_good_data
+            exit 1
+          fi
+          # data-watch.sh only acts on CSVs replaced on the server after this deploy.
+          if [[ "$data_status" == new ]]; then
+            ./data-watch.sh record deploy "$ML_DATA_VERSION"
+          fi
+          rm -f deploy-in-progress
           docker compose ps
 
           # Mark this release as the most recently used and keep only the last KEEP_RELEASES.
@@ -339,4 +461,8 @@ jobs:
           evict_releases "${recent[@]}"
           echo "Releases kept on the VPS: ${recent[*]}"
           df -h "${image_dirs[@]}"
+          if [[ "$data_status" == refused ]]; then
+            echo "The release is deployed, but this commit's CSVs were refused (see above). Fix them in ml/data." >&2
+            exit 1
+          fi
           REMOTE

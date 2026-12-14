@@ -9,10 +9,17 @@ x-logging: &default-logging
 x-database-url: &database-url
   DATABASE_URL: postgresql://${POSTGRES_USER:?Set POSTGRES_USER in /opt/capstone/.env}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in /opt/capstone/.env}@db:5432/${POSTGRES_DB:?Set POSTGRES_DB in /opt/capstone/.env}
 
-# The deploy workflow syncs the repository's ml/data CSVs to /opt/capstone/ml/data.
-# Mount the parent folder so a sync that swaps the data folder is visible to
-# running containers without recreating them.
-x-ml-data-volume: &ml-data-volume ./ml:/ml:ro
+# The last ml/data CSVs that passed the checks and loaded in the backend (data-watch.sh). New CSVs, from the
+# deploy or replaced on the server, arrive in /opt/capstone/ml/data and only replace ml-live/data once they are
+# valid, so a restart or a reboot never loads bad data. The parent folder is mounted so the swap of the data
+# folder is visible to running containers.
+x-ml-data-volume: &ml-data-volume ./ml-live:/ml:ro
+
+# Version of the data in use: the git tree id of ml/data for a deploy, server-<hash> for CSVs replaced on the
+# server. The backend caches the CSVs in memory and the seed imports them, so a new value makes Compose recreate
+# both (migrate reseeds, backend rereads) even when the images themselves did not change.
+x-ml-data-version: &ml-data-version
+  ML_DATA_VERSION: ${ML_DATA_VERSION:-unknown}
 
 services:
   db:
@@ -39,7 +46,7 @@ services:
     # keeps the demo accounts' password hashes in sync with SEED_PASSWORD for the login page.
     command: ["sh", "-c", "npx prisma migrate deploy && npx prisma db seed"]
     environment:
-      <<: *database-url
+      <<: [*database-url, *ml-data-version]
       ML_DATA_DIR: /ml/data
       # Empty falls back to the seed's documented demo password.
       SEED_PASSWORD: ${SEED_PASSWORD:-}
@@ -56,7 +63,7 @@ services:
     expose:
       - "3000"
     environment:
-      <<: *database-url
+      <<: [*database-url, *ml-data-version]
       PORT: "3000"
       CORS_ORIGIN: https://${STAGING_DOMAIN:?Set STAGING_DOMAIN in /opt/capstone/.env}
       INGEST_API_KEY: ${INGEST_API_KEY:-}

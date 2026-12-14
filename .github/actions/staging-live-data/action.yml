@@ -1,0 +1,69 @@
+name: Use the staging data in use
+description: >-
+  Replaces the checked-out ml/data with the CSVs staging serves (/opt/capstone/ml-live/data on the VPS): the last
+  data that passed the checks, whether it came from a deploy or was replaced directly on the server. The ML jobs
+  then work on exactly the data of the dashboard, and never on CSVs that staging refused.
+inputs:
+  host:
+    description: STAGING_HOST secret
+    required: true
+  user:
+    description: STAGING_USER secret
+    required: true
+  ssh-key:
+    description: STAGING_SSH_KEY secret
+    required: true
+  known-hosts:
+    description: STAGING_KNOWN_HOSTS secret
+    required: true
+outputs:
+  sha:
+    description: Content hash of the CSVs, the same as data-watch.sh computes on the VPS
+    value: ${{ steps.fetch.outputs.sha }}
+  latest:
+    description: Latest DPK date of the data
+    value: ${{ steps.fetch.outputs.latest }}
+runs:
+  using: composite
+  steps:
+    - name: Download the data in use from staging
+      id: fetch
+      shell: bash
+      env:
+        STAGING_HOST: ${{ inputs.host }}
+        STAGING_USER: ${{ inputs.user }}
+        STAGING_SSH_KEY: ${{ inputs.ssh-key }}
+        STAGING_KNOWN_HOSTS: ${{ inputs.known-hosts }}
+      run: |
+        set -euo pipefail
+        [[ -n "$STAGING_HOST" && -n "$STAGING_USER" && -n "$STAGING_SSH_KEY" && -n "$STAGING_KNOWN_HOSTS" ]] || {
+          echo "Set STAGING_HOST, STAGING_USER, STAGING_SSH_KEY and STAGING_KNOWN_HOSTS in the staging environment." >&2
+          exit 1
+        }
+        key="$RUNNER_TEMP/staging-data-key"
+        printf '%s\n' "$STAGING_SSH_KEY" | tr -d '\r' > "$key"
+        chmod 600 "$key"
+        printf '%s\n' "$STAGING_KNOWN_HOSTS" > "$RUNNER_TEMP/staging-known-hosts"
+        ssh_args=(-i "$key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
+          -o UserKnownHostsFile="$RUNNER_TEMP/staging-known-hosts" -o BatchMode=yes)
+        rm -rf "$RUNNER_TEMP/live-data"
+        mkdir -p "$RUNNER_TEMP/live-data"
+        # Read-only on the VPS: tar the folder as it is now. data-watch.sh swaps it with a rename, so the copy is
+        # either the old or the new data, never half of each.
+        status=0
+        ssh "${ssh_args[@]}" "${STAGING_USER}@${STAGING_HOST}" \
+          'test -d /opt/capstone/ml-live/data && tar -C /opt/capstone/ml-live -czf - data' |
+          tar -xzf - -C "$RUNNER_TEMP/live-data" || status=$?
+        rm -f "$key"
+        [[ "$status" == 0 && -s "$RUNNER_TEMP/live-data/data/meta/uko_profile.csv" ]] || {
+          echo "Staging has no data in use yet (/opt/capstone/ml-live/data); run Deploy staging first." >&2
+          exit 1
+        }
+        rm -rf ml/data
+        mv "$RUNNER_TEMP/live-data/data" ml/data
+        sha=$( (cd ml/data && find . -type f -name '*.csv' -print0 | sort -z | xargs -0 -r sha256sum) |
+          sha256sum | cut -d' ' -f1)
+        latest=$(awk -F, 'NR > 1 && $2 > max { max = $2 } END { print max }' ml/data/dpk/dpk_dpk_iws_harian.csv | tr -d '\r')
+        echo "sha=$sha" >> "$GITHUB_OUTPUT"
+        echo "latest=$latest" >> "$GITHUB_OUTPUT"
+        echo "Staging data in use: ${sha:0:12}, data up to $latest" | tee -a "$GITHUB_STEP_SUMMARY"

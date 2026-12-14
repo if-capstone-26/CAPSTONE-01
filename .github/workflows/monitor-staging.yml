@@ -1,0 +1,92 @@
+name: Monitor staging
+
+# Checks staging from outside every 6 hours: the site answers, the backend serves the ml/data of main (so a CSV
+# update that never reached the dashboard is caught) and the HTTPS certificate is not about to expire. A failed run
+# makes GitHub email whoever enabled notifications for failed workflows. Inside the VPS, monitor.sh checks the
+# containers, disk space and backups every 5 minutes (docs/staging-deployment.md, Monitoring).
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-monitor
+  cancel-in-progress: true
+
+jobs:
+  monitor:
+    name: Check site, data and certificate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: staging
+    env:
+      STAGING_DOMAIN: ${{ vars.STAGING_DOMAIN }}
+      # Fail when the certificate expires within this many days (Caddy renews it about 30 days ahead).
+      MIN_CERT_DAYS: "14"
+
+    steps:
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: ml/data/dpk/dpk_dpk_iws_harian.csv
+          sparse-checkout-cone-mode: false
+
+      - name: Check staging
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$STAGING_DOMAIN" =~ ^[A-Za-z0-9.-]+$ && "$STAGING_DOMAIN" == *.* ]] || {
+            echo "Set the staging environment variable STAGING_DOMAIN to a real DNS name." >&2
+            exit 1
+          }
+          problems=()
+          report() { echo "- $1" >> "$GITHUB_STEP_SUMMARY"; echo "$1"; }
+          echo "### Staging $(date -u +%Y-%m-%dT%H:%MZ)" >> "$GITHUB_STEP_SUMMARY"
+
+          if health="$(curl --fail --silent --show-error --max-time 30 "https://${STAGING_DOMAIN}/api/health")" &&
+            [[ "$health" == *'"status":"ok"'* ]]; then
+            report "Backend health: ok"
+          else
+            problems+=("backend /api/health does not answer ok")
+          fi
+
+          if curl --fail --silent --max-time 30 --output /dev/null "https://${STAGING_DOMAIN}/"; then
+            report "Frontend: ok"
+          else
+            problems+=("the frontend page does not load")
+          fi
+
+          # Same table the deploy dates the data by (DPK_TOTAL_FILE in the backend).
+          expected="$(awk -F, 'NR == 1 { for (i = 1; i <= NF; i++) if ($i == "TANGGAL") c = i; next }
+            c && $c > max { max = $c } END { print max }' ml/data/dpk/dpk_dpk_iws_harian.csv)"
+          data="$(curl --fail --silent --max-time 90 "https://${STAGING_DOMAIN}/api/health/data" || true)"
+          served="$(jq -r '.dataAsOf // empty' <<<"$data" 2>/dev/null || true)"
+          if [[ -n "$served" && "$served" == "$expected" ]]; then
+            report "Data: staging serves $served, the latest date in main's ml/data ($(jq -r .ukoCount <<<"$data") UKO)"
+          elif [[ -n "$served" && "$served" > "$expected" ]]; then
+            # Newer CSVs replaced directly on the VPS (data-watch.sh); the next deploy puts main's CSVs back.
+            report "Data: staging serves $served from CSVs replaced on the server; main's ml/data goes to $expected"
+          else
+            problems+=("staging serves data up to '${served:-none}', main's ml/data goes to $expected (check the last Deploy staging run: its CSVs may have been refused)")
+          fi
+
+          end="$(echo | openssl s_client -connect "${STAGING_DOMAIN}:443" -servername "$STAGING_DOMAIN" 2>/dev/null |
+            openssl x509 -noout -enddate 2>/dev/null | cut -d= -f2 || true)"
+          if [[ -n "$end" ]]; then
+            days=$(( ($(date -d "$end" +%s) - $(date +%s)) / 86400 ))
+            if (( days >= MIN_CERT_DAYS )); then
+              report "HTTPS certificate: valid for $days more days"
+            else
+              problems+=("the HTTPS certificate expires in $days days; check the proxy (Caddy) logs on the VPS")
+            fi
+          else
+            problems+=("could not read the HTTPS certificate")
+          fi
+
+          for problem in "${problems[@]}"; do report "PROBLEM: $problem"; done
+          (( ${#problems[@]} == 0 ))

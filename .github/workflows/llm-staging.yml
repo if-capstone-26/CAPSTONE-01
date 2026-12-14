@@ -2,14 +2,19 @@ name: LLM staging
 
 # Writes the LLM summary and recommendations of each UKO in LLM_UKO_CODES and posts them as recommendation runs
 # to staging (POST /api/ingest/runs), so the UKO panel shows them instead of the rules-v1 run. Ollama and the model
-# run on this GitHub runner (16 GB RAM), not on the 2 GB VPS: qwen2.5:7b-instruct needs about 6 GB, which the VPS
-# cannot spare next to the backend and the database. Like the clustering and forecast jobs it follows each staging
-# deploy, because the deploy is what copies this commit's ml/data to the VPS.
+# run on this GitHub runner, not on the 2 GB VPS: qwen2.5:7b-instruct needs about 6 GB, which the VPS cannot spare
+# next to the backend and the database. The runner of a private repository has only 2 CPU and 7 GB RAM, so one 7B
+# answer can take many minutes; set the OLLAMA_MODEL variable to qwen2.5:3b-instruct when runs time out. Like the
+# EWS, clustering and forecast jobs it follows each staging deploy and each data change on the VPS, and works on
+# the data staging serves.
 on:
   workflow_run:
     workflows: [Deploy staging]
     types: [completed]
     branches: [main]
+  # CSVs replaced directly on the VPS: data-watch.sh asks for a rerun once the dashboard serves them.
+  repository_dispatch:
+    types: [staging-data-changed]
   workflow_dispatch:
     inputs:
       provider:
@@ -38,6 +43,7 @@ jobs:
     name: Generate LLM recommendations and post to staging
     if: >-
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      github.event_name == 'repository_dispatch' ||
       (github.event_name == 'workflow_run' &&
        github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.head_branch == 'main' &&
@@ -64,6 +70,17 @@ jobs:
           ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
 
+      # The ML jobs work on the data the dashboard serves (the last CSVs that passed the checks on the VPS),
+      # not on the checked-out ml/data: that may have been refused, or replaced on the server since.
+      - name: Use the staging data in use
+        id: live-data
+        uses: ./.github/actions/staging-live-data
+        with:
+          host: ${{ secrets.STAGING_HOST }}
+          user: ${{ secrets.STAGING_USER }}
+          ssh-key: ${{ secrets.STAGING_SSH_KEY }}
+          known-hosts: ${{ secrets.STAGING_KNOWN_HOSTS }}
+
       # Hashes the inputs by their git blob ids and asks staging which hash it last stored for this job
       # (GET /api/ingest/fingerprints/recommendations). Same hash: staging already shows exactly this result, so
       # the rerun is skipped. Any other answer (other hash, 404, staging unreachable) runs the job.
@@ -73,6 +90,7 @@ jobs:
         env:
           INGEST_API_KEY: ${{ secrets.INGEST_API_KEY }}
           FORCE: ${{ github.event.inputs.force || 'false' }}
+          DATA_SHA: ${{ steps.live-data.outputs.sha }}
         run: |
           set -euo pipefail
           [[ -n "$INGEST_API_KEY" ]] || {
@@ -91,7 +109,8 @@ jobs:
           model=$([[ "$PROVIDER" == ollama ]] && echo "$OLLAMA_MODEL" || echo none)
           hash=$({
             echo "job=recommendations provider=$PROVIDER model=$model image=$OLLAMA_IMAGE uko=$LLM_UKO_CODES"
-            git ls-files -s -- ml/data ml/models ml/playbook ml/corpus/manifest.csv \
+            echo "data=$DATA_SHA"
+            git ls-files -s -- ml/models ml/playbook ml/corpus/manifest.csv \
               ml/scripts/run_ews.py ml/scripts/run_llm.py ml/scripts/ews ml/scripts/llm ml/scripts/clustering \
               ml/requirements.txt ml/requirements-ews.txt ml/requirements-clustering.txt ml/requirements-llm.txt
           } | sha256sum | cut -d' ' -f1)

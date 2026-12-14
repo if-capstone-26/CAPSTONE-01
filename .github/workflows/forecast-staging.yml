@@ -1,13 +1,16 @@
 name: Forecast staging
 
 # Runs the t+1 forecast (Chronos-Bolt needs ~1 GB RAM) on a GitHub runner instead of the 2 GB VPS,
-# then posts the result to staging. It follows each staging deploy, because the deploy is what copies
-# this commit's ml/data to the VPS, so both sides see the same latest date.
+# then posts the result to staging. It follows each staging deploy and each data change on the VPS, and works
+# on the data staging serves, so both sides see the same latest date.
 on:
   workflow_run:
     workflows: [Deploy staging]
     types: [completed]
     branches: [main]
+  # CSVs replaced directly on the VPS: data-watch.sh asks for a rerun once the dashboard serves them.
+  repository_dispatch:
+    types: [staging-data-changed]
   workflow_dispatch:
     inputs:
       model:
@@ -32,6 +35,7 @@ jobs:
     name: Forecast t+1 and post to staging
     if: >-
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      github.event_name == 'repository_dispatch' ||
       (github.event_name == 'workflow_run' &&
        github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.head_branch == 'main' &&
@@ -51,6 +55,17 @@ jobs:
           ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
 
+      # The ML jobs work on the data the dashboard serves (the last CSVs that passed the checks on the VPS),
+      # not on the checked-out ml/data: that may have been refused, or replaced on the server since.
+      - name: Use the staging data in use
+        id: live-data
+        uses: ./.github/actions/staging-live-data
+        with:
+          host: ${{ secrets.STAGING_HOST }}
+          user: ${{ secrets.STAGING_USER }}
+          ssh-key: ${{ secrets.STAGING_SSH_KEY }}
+          known-hosts: ${{ secrets.STAGING_KNOWN_HOSTS }}
+
       # Hashes the inputs by their git blob ids and asks staging which hash it last stored for this job
       # (GET /api/ingest/fingerprints/forecasts). Same hash: staging already shows exactly this result, so the
       # rerun is skipped. Any other answer (other hash, 404, staging unreachable) runs the job.
@@ -60,6 +75,7 @@ jobs:
         env:
           INGEST_API_KEY: ${{ secrets.INGEST_API_KEY }}
           FORCE: ${{ github.event.inputs.force || 'false' }}
+          DATA_SHA: ${{ steps.live-data.outputs.sha }}
         run: |
           set -euo pipefail
           [[ -n "$INGEST_API_KEY" ]] || {
@@ -70,7 +86,7 @@ jobs:
             echo "Set the staging environment variable STAGING_DOMAIN to a real DNS name." >&2
             exit 1
           }
-          hash=$({ echo "job=forecasts model=$MODEL"; git ls-files -s -- ml/data ml/scripts/run_forecast.py ml/scripts/forecast ml/requirements.txt ml/requirements-forecast.txt; } | sha256sum | cut -d' ' -f1)
+          hash=$({ echo "job=forecasts model=$MODEL data=$DATA_SHA"; git ls-files -s -- ml/scripts/run_forecast.py ml/scripts/forecast ml/requirements.txt ml/requirements-forecast.txt; } | sha256sum | cut -d' ' -f1)
           echo "hash=$hash" >> "$GITHUB_OUTPUT"
           reply=$(curl --silent --max-time 20 --header "X-Api-Key: $INGEST_API_KEY" \
             --write-out '\n%{http_code}' "https://${STAGING_DOMAIN}/api/ingest/fingerprints/forecasts" || true)
