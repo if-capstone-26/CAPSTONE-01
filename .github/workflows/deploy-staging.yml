@@ -299,9 +299,13 @@ jobs:
         run: |
           set -euo pipefail
           ssh_args=(-i "$RUNNER_TEMP/staging-deploy-key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o BatchMode=yes)
+          # bash -c "$(cat)" reads the whole script before running it. With bash -s, a command that reads stdin
+          # (docker compose exec does, even with -T) swallowed the rest of the script, and the step ended green
+          # right after the backup without deploying anything. The finish line below catches any such early end.
+          finished="Staging deploy finished: $IMAGE_TAG"
           ssh "${ssh_args[@]}" \
             "${STAGING_USER}@${STAGING_HOST}" \
-            "IMAGE_TAG='$IMAGE_TAG' STAGING_DOMAIN='$STAGING_DOMAIN' MIN_FREE_MB='$MIN_FREE_MB' KEEP_RELEASES='$KEEP_RELEASES' ML_DATA_VERSION='$ML_DATA_VERSION' EXPECTED_DATA_DATE='$EXPECTED_DATA_DATE' bash -s" <<'REMOTE'
+            "IMAGE_TAG='$IMAGE_TAG' STAGING_DOMAIN='$STAGING_DOMAIN' MIN_FREE_MB='$MIN_FREE_MB' KEEP_RELEASES='$KEEP_RELEASES' ML_DATA_VERSION='$ML_DATA_VERSION' EXPECTED_DATA_DATE='$EXPECTED_DATA_DATE' bash -c \"\$(cat)\"" <<'REMOTE' | tee "$RUNNER_TEMP/deploy-output.log"
           set -Eeuo pipefail
           trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
           cd /opt/capstone
@@ -433,7 +437,7 @@ jobs:
           header_check="$(docker compose exec -T backend node -e '
             fetch("http://127.0.0.1:3000/api/me", { headers: { "X-User-Id": "1" } })
               .then(async (r) => console.log(r.status, (await r.json()).message))
-              .catch((e) => console.log(0, e.message))')"
+              .catch((e) => console.log(0, e.message))' </dev/null)"
           if [[ "$header_check" != "401 Missing bearer token" ]]; then
             echo "X-User-Id header is not disabled (GET /api/me answered: $header_check)." >&2
             exit 1
@@ -465,4 +469,9 @@ jobs:
             echo "The release is deployed, but this commit's CSVs were refused (see above). Fix them in ml/data." >&2
             exit 1
           fi
+          echo "Staging deploy finished: $IMAGE_TAG"
           REMOTE
+          grep -qxF "$finished" "$RUNNER_TEMP/deploy-output.log" || {
+            echo "The deploy script on the VPS stopped before its end without an error; nothing after the last line above ran." >&2
+            exit 1
+          }

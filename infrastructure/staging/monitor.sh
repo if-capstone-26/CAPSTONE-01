@@ -62,7 +62,7 @@ done
 
 # Inside the backend container, so a DNS or proxy problem does not hide the backend's own state.
 backend_get() {
-	docker compose exec -T backend wget -qO- "http://127.0.0.1:3000/api/$1" 2>/dev/null
+	docker compose exec -T backend wget -qO- "http://127.0.0.1:3000/api/$1" </dev/null 2>/dev/null
 }
 if ! backend_get health | grep -q '"status":"ok"'; then
 	problem "backend /api/health does not answer ok"
