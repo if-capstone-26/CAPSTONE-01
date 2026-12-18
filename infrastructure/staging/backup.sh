@@ -19,8 +19,10 @@ filename="capstone-db-${timestamp}.sql.gz"
 temporary_file="${backup_dir}/.${filename}.tmp"
 trap 'rm -f -- "$temporary_file"' EXIT
 
+# </dev/null: docker compose exec reads stdin even with -T, and would swallow the script of a caller that
+# is fed through stdin (the deploy over SSH).
 docker compose exec -T db sh -c \
-	'pg_dump --no-owner --no-acl -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+	'pg_dump --no-owner --no-acl -U "$POSTGRES_USER" -d "$POSTGRES_DB"' </dev/null \
 	| gzip -c > "$temporary_file"
 mv -- "$temporary_file" "${backup_dir}/${filename}"
 trap - EXIT

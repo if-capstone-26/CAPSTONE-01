@@ -182,7 +182,7 @@ record() {
 backend_serves() {
 	local expected="$1" data=""
 	for _ in $(seq 1 30); do
-		data="$(docker compose exec -T backend wget -qO- http://127.0.0.1:3000/api/health/data 2>/dev/null || true)"
+		data="$(docker compose exec -T backend wget -qO- http://127.0.0.1:3000/api/health/data </dev/null 2>/dev/null || true)"
 		if [[ "$data" == *'"status":"ok"'* && "$data" == *"\"dataAsOf\":\"$expected\""* ]]; then
 			say "the backend serves $data"
 			return 0
